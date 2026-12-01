@@ -24,6 +24,7 @@ pub struct User {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, sqlx::Type, ToSchema)]
+#[serde(rename_all = "lowercase")]
 #[sqlx(type_name = "user_role", rename_all = "lowercase")]
 pub enum UserRole {
     User,
@@ -82,6 +83,7 @@ pub struct Post {
 #[derive(Debug, Clone, Serialize, Deserialize, FromRow, ToSchema)]
 pub struct ThreadWithDetails {
     #[sqlx(flatten)]
+    #[serde(flatten)]
     pub thread: Thread,
     pub category_name: String,
     pub category_slug: String,
@@ -93,6 +95,7 @@ pub struct ThreadWithDetails {
 #[derive(Debug, Clone, Serialize, Deserialize, FromRow, ToSchema)]
 pub struct PostWithAuthor {
     #[sqlx(flatten)]
+    #[serde(flatten)]
     pub post: Post,
     pub author_username: String,
     pub author_display_name: Option<String>,
@@ -360,4 +363,74 @@ pub struct SearchResult {
     pub threads: PaginatedResponse<ThreadWithDetails>,
     pub users: Vec<UserProfile>,
     pub categories: Vec<Category>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn el_rol_se_serializa_en_minusculas() {
+        assert_eq!(
+            serde_json::to_string(&UserRole::Moderator).unwrap(),
+            "\"moderator\""
+        );
+        assert_eq!(
+            serde_json::to_string(&UserRole::Admin).unwrap(),
+            "\"admin\""
+        );
+    }
+
+    #[test]
+    fn los_detalles_del_hilo_y_la_respuesta_se_aplanan() {
+        let now = Utc::now();
+        let thread = ThreadWithDetails {
+            thread: Thread {
+                id: Uuid::new_v4(),
+                category_id: Uuid::new_v4(),
+                author_id: Uuid::new_v4(),
+                title: "Hola".to_string(),
+                slug: "hola".to_string(),
+                content: "Cuerpo".to_string(),
+                is_pinned: false,
+                is_locked: false,
+                view_count: 0,
+                reply_count: 0,
+                last_activity_at: now,
+                created_at: now,
+                updated_at: now,
+            },
+            category_name: "General".to_string(),
+            category_slug: "general".to_string(),
+            author_username: "pato".to_string(),
+            author_display_name: None,
+            author_avatar_url: None,
+        };
+
+        let json = serde_json::to_value(&thread).unwrap();
+        assert_eq!(json["title"], "Hola");
+        assert_eq!(json["category_slug"], "general");
+        assert!(json.get("thread").is_none());
+
+        let post = PostWithAuthor {
+            post: Post {
+                id: Uuid::new_v4(),
+                thread_id: thread.thread.id,
+                author_id: thread.thread.author_id,
+                content: "Respuesta".to_string(),
+                is_solution: false,
+                created_at: now,
+                updated_at: now,
+            },
+            author_username: "pato".to_string(),
+            author_display_name: None,
+            author_avatar_url: None,
+            author_role: UserRole::User,
+        };
+
+        let json = serde_json::to_value(&post).unwrap();
+        assert_eq!(json["content"], "Respuesta");
+        assert_eq!(json["author_role"], "user");
+        assert!(json.get("post").is_none());
+    }
 }

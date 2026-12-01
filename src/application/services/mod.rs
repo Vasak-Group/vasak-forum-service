@@ -50,7 +50,7 @@ impl UserService {
             avatar_url: None,
             bio: None,
             role: UserRole::User,
-            is_email_verified: false, // In production, send verification email
+            is_email_verified: true, // shortcut: sin flujo de verificacion, se verifica al registrar; agregar envio de correo cuando exista SMTP
             is_active: true,
             last_login_at: None,
             created_at: now,
