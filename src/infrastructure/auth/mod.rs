@@ -1,10 +1,9 @@
 use crate::config::JwtConfig;
-use crate::domain::models::{Claims, TokenType, User, UserRole};
+use crate::domain::models::{Claims, TokenType, User};
 use anyhow::{anyhow, Result};
 use argon2::{Argon2, PasswordHash, PasswordVerifier};
 use chrono::{Duration, Utc};
 use jsonwebtoken::{decode, encode, Algorithm, DecodingKey, EncodingKey, Header, Validation};
-use uuid::Uuid;
 
 pub struct AuthService {
     pub config: JwtConfig,
@@ -39,7 +38,10 @@ impl AuthService {
 
     pub fn verify_password(&self, password: &str, hash: &str) -> Result<bool> {
         let parsed_hash = PasswordHash::new(hash)?;
-        Ok(self.argon2.verify_password(password.as_bytes(), &parsed_hash).is_ok())
+        Ok(self
+            .argon2
+            .verify_password(password.as_bytes(), &parsed_hash)
+            .is_ok())
     }
 
     pub fn generate_access_token(&self, user: &User) -> Result<String> {
@@ -130,7 +132,7 @@ impl Default for AuthService {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::domain::models::User;
+    use crate::domain::models::{User, UserRole};
     use chrono::Utc;
     use uuid::Uuid;
 

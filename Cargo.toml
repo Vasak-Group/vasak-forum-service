@@ -30,6 +30,7 @@ chrono = { version = "0.4", features = ["serde"] }
 # Config
 config = { version = "0.14", features = ["toml"] }
 figment = { version = "0.10", features = ["toml", "env"] }
+dotenvy = "0.15"
 
 # Observability
 tracing = "0.1"

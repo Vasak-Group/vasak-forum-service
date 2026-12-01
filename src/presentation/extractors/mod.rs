@@ -3,7 +3,7 @@ use crate::domain::models::{UserProfile, UserRole};
 use crate::infrastructure::auth::AuthService;
 use axum::{
     async_trait,
-    extract::{FromRequestParts, Query},
+    extract::FromRequestParts,
     http::{request::Parts, HeaderMap, StatusCode},
     RequestPartsExt,
 };
@@ -25,15 +25,15 @@ where
             .await
             .map_err(|_| (StatusCode::BAD_REQUEST, "Invalid headers"))?;
 
-        let auth_service = parts
-            .extensions
-            .get::<Arc<AuthService>>()
-            .ok_or((StatusCode::INTERNAL_SERVER_ERROR, "Auth service not configured"))?;
+        let auth_service = parts.extensions.get::<Arc<AuthService>>().ok_or((
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "Auth service not configured",
+        ))?;
 
-        let user_service = parts
-            .extensions
-            .get::<Arc<UserService>>()
-            .ok_or((StatusCode::INTERNAL_SERVER_ERROR, "User service not configured"))?;
+        let user_service = parts.extensions.get::<Arc<UserService>>().ok_or((
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "User service not configured",
+        ))?;
 
         let auth_header = headers
             .get("authorization")

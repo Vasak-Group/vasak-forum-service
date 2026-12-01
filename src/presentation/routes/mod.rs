@@ -1,5 +1,4 @@
-use crate::application::handlers::{*, search};
-use crate::presentation::middleware::apply_layers;
+use crate::application::handlers::{search, *};
 use axum::{
     routing::{delete, get, post, put},
     Router,
@@ -66,6 +65,7 @@ pub struct ApiDoc;
 
 pub fn create_router(
     user_service: Arc<crate::application::services::UserService>,
+    auth_service: Arc<crate::infrastructure::auth::AuthService>,
     category_service: Arc<crate::application::services::CategoryService>,
     thread_service: Arc<crate::application::services::ThreadService>,
     post_service: Arc<crate::application::services::PostService>,
@@ -81,25 +81,28 @@ pub fn create_router(
     let category_routes = Router::new()
         .route("/", get(list_categories))
         .route("/", post(create_category))
-        .route("/{id}", get(get_category))
-        .route("/{id}", put(update_category))
-        .route("/{id}", delete(delete_category));
+        .route("/:id", get(get_category))
+        .route("/:id", put(update_category))
+        .route("/:id", delete(delete_category));
 
     let thread_routes = Router::new()
         .route("/", get(list_threads))
         .route("/", post(create_thread))
-        .route("/{id}", get(get_thread))
-        .route("/{id}", put(update_thread))
-        .route("/{id}", delete(delete_thread))
-        .route("/by-slug/{category_slug}/{thread_slug}", get(get_thread_by_slug))
-        .route("/{thread_id}/posts", get(list_posts))
-        .route("/{thread_id}/posts", post(create_post));
+        .route("/:id", get(get_thread))
+        .route("/:id", put(update_thread))
+        .route("/:id", delete(delete_thread))
+        .route(
+            "/by-slug/:category_slug/:thread_slug",
+            get(get_thread_by_slug),
+        )
+        .route("/:thread_id/posts", get(list_posts))
+        .route("/:thread_id/posts", post(create_post));
 
     let post_routes = Router::new()
-        .route("/{id}", put(update_post))
-        .route("/{id}", delete(delete_post))
-        .route("/{id}/solution", post(mark_solution))
-        .route("/{id}/solution", delete(unmark_solution));
+        .route("/:id", put(update_post))
+        .route("/:id", delete(delete_post))
+        .route("/:id/solution", post(mark_solution))
+        .route("/:id/solution", delete(unmark_solution));
 
     let api_routes = Router::new()
         .nest("/auth", auth_routes)
@@ -109,7 +112,7 @@ pub fn create_router(
         .route("/search", get(search));
 
     let app_state = crate::application::handlers::AppState {
-        user_service,
+        user_service: user_service.clone(),
         category_service,
         thread_service,
         post_service,
@@ -118,5 +121,8 @@ pub fn create_router(
     Router::new()
         .nest("/api", api_routes)
         .merge(SwaggerUi::new("/swagger-ui").url("/api-docs/openapi.json", ApiDoc::openapi()))
+        // Los extractores AuthUser y OptionalAuthUser leen los servicios de las extensiones.
+        .layer(axum::Extension(auth_service))
+        .layer(axum::Extension(user_service))
         .with_state(app_state)
 }

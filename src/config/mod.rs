@@ -1,5 +1,4 @@
-use config::{Config, File, Environment};
-use figment::providers::{Format, Toml, Env};
+use figment::providers::{Env, Format, Toml};
 use figment::Figment;
 use serde::{Deserialize, Serialize};
 use std::net::SocketAddr;
@@ -25,7 +24,9 @@ pub struct ServerConfig {
 
 impl ServerConfig {
     pub fn address(&self) -> SocketAddr {
-        format!("{}:{}", self.host, self.port).parse().expect("Invalid socket address")
+        format!("{}:{}", self.host, self.port)
+            .parse()
+            .expect("Invalid socket address")
     }
 }
 
@@ -88,14 +89,17 @@ pub struct EmailConfig {
 
 impl AppConfig {
     pub fn load() -> anyhow::Result<Self> {
+        dotenvy::dotenv().ok();
         let config_dir = std::env::var("CONFIG_DIR").unwrap_or_else(|_| "./config".to_string());
         let env = std::env::var("APP_ENV").unwrap_or_else(|_| "development".to_string());
 
+        // split: APP_DATABASE__URL pisa database.url, no un campo database__url
         let figment = Figment::new()
             .merge(Toml::file(PathBuf::from(&config_dir).join("default.toml")))
-            .merge(Toml::file(PathBuf::from(&config_dir).join(format!("{}.toml", env))))
-            .merge(Env::prefixed("APP_").global())
-            .merge(Env::raw().only(&["DATABASE_URL", "JWT_SECRET", "REDIS_URL"]));
+            .merge(Toml::file(
+                PathBuf::from(&config_dir).join(format!("{}.toml", env)),
+            ))
+            .merge(Env::prefixed("APP_").global().split("__"));
 
         Ok(figment.extract()?)
     }

@@ -1,21 +1,20 @@
-use std::net::SocketAddr;
 use std::sync::Arc;
 use tokio::signal;
-use tracing::{info, error};
+use tracing::info;
 
+mod application;
 mod config;
 mod domain;
 mod infrastructure;
-mod application;
 mod presentation;
 
+use application::services::{CategoryService, PostService, ThreadService, UserService};
 use config::AppConfig;
-use infrastructure::database::create_pool;
 use infrastructure::auth::AuthService;
 use infrastructure::cache::create_cache;
-use application::services::{UserService, CategoryService, ThreadService, PostService};
-use presentation::routes::create_router;
+use infrastructure::database::create_pool;
 use presentation::middleware::apply_layers;
+use presentation::routes::create_router;
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
@@ -39,13 +38,23 @@ async fn main() -> anyhow::Result<()> {
 
     // Create services
     let auth_service = Arc::new(AuthService::new(config.jwt.clone()));
-    let user_service = Arc::new(UserService::new(pool.clone(), auth_service.clone(), cache.clone()));
+    let user_service = Arc::new(UserService::new(
+        pool.clone(),
+        auth_service.clone(),
+        cache.clone(),
+    ));
     let category_service = Arc::new(CategoryService::new(pool.clone(), cache.clone()));
     let thread_service = Arc::new(ThreadService::new(pool.clone(), cache.clone()));
     let post_service = Arc::new(PostService::new(pool.clone(), cache.clone()));
 
     // Create router
-    let app = create_router(user_service, category_service, thread_service, post_service);
+    let app = create_router(
+        user_service,
+        auth_service.clone(),
+        category_service,
+        thread_service,
+        post_service,
+    );
     let app = apply_layers(app, &config);
 
     // Start server

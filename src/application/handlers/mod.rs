@@ -1,17 +1,16 @@
 use crate::application::services::{CategoryService, PostService, ThreadService, UserService};
-use crate::domain::models::{*, SearchThreadsParams};
-use crate::presentation::extractors::{AuthUser, OptionalAuthUser};
+use crate::domain::models::{SearchThreadsParams, *};
+use crate::presentation::extractors::AuthUser;
+use axum::http::header::CONTENT_TYPE;
 use axum::{
     body::Body,
     extract::{Path, Query, State},
     http::{HeaderValue, StatusCode},
     response::{Json, Response},
 };
-use axum::http::header::CONTENT_TYPE;
 use serde::Serialize;
 use std::sync::Arc;
 use uuid::Uuid;
-use utoipa::OpenApi;
 use validator::Validate;
 
 #[derive(Clone)]
@@ -50,16 +49,16 @@ fn status_response(status: StatusCode) -> Response {
     ),
     tag = "auth"
 )]
-pub async fn register(
-    State(state): State<AppState>,
-    Json(req): Json<RegisterRequest>,
-) -> Response {
+pub async fn register(State(state): State<AppState>, Json(req): Json<RegisterRequest>) -> Response {
     if let Err(e) = req.validate() {
-        return axum::response::IntoResponse::into_response((StatusCode::BAD_REQUEST, Json(ErrorResponse {
-            error: "Validation failed".to_string(),
-            code: "VALIDATION_ERROR".to_string(),
-            details: Some(serde_json::to_value(e).unwrap()),
-        })));
+        return axum::response::IntoResponse::into_response((
+            StatusCode::BAD_REQUEST,
+            Json(ErrorResponse {
+                error: "Validation failed".to_string(),
+                code: "VALIDATION_ERROR".to_string(),
+                details: Some(serde_json::to_value(e).unwrap()),
+            }),
+        ));
     }
 
     match state.user_service.register(req).await {
@@ -71,7 +70,14 @@ pub async fn register(
             } else {
                 (StatusCode::BAD_REQUEST, "REGISTRATION_FAILED")
             };
-            axum::response::IntoResponse::into_response((status, Json(ErrorResponse { error: msg, code: code.to_string(), details: None })))
+            axum::response::IntoResponse::into_response((
+                status,
+                Json(ErrorResponse {
+                    error: msg,
+                    code: code.to_string(),
+                    details: None,
+                }),
+            ))
         }
     }
 }
@@ -87,28 +93,36 @@ pub async fn register(
     ),
     tag = "auth"
 )]
-pub async fn login(
-    State(state): State<AppState>,
-    Json(req): Json<LoginRequest>,
-) -> Response {
+pub async fn login(State(state): State<AppState>, Json(req): Json<LoginRequest>) -> Response {
     if let Err(e) = req.validate() {
-        return axum::response::IntoResponse::into_response((StatusCode::BAD_REQUEST, Json(ErrorResponse {
-            error: "Validation failed".to_string(),
-            code: "VALIDATION_ERROR".to_string(),
-            details: Some(serde_json::to_value(e).unwrap()),
-        })));
+        return axum::response::IntoResponse::into_response((
+            StatusCode::BAD_REQUEST,
+            Json(ErrorResponse {
+                error: "Validation failed".to_string(),
+                code: "VALIDATION_ERROR".to_string(),
+                details: Some(serde_json::to_value(e).unwrap()),
+            }),
+        ));
     }
 
     match state.user_service.login(req).await {
         Ok(response) => json_response(StatusCode::OK, response),
         Err(e) => {
             let msg = e.to_string();
-            let (status, code) = if msg.contains("Invalid credentials") || msg.contains("deactivated") {
-                (StatusCode::UNAUTHORIZED, "AUTH_FAILED")
-            } else {
-                (StatusCode::BAD_REQUEST, "LOGIN_FAILED")
-            };
-            axum::response::IntoResponse::into_response((status, Json(ErrorResponse { error: msg, code: code.to_string(), details: None })))
+            let (status, code) =
+                if msg.contains("Invalid credentials") || msg.contains("deactivated") {
+                    (StatusCode::UNAUTHORIZED, "AUTH_FAILED")
+                } else {
+                    (StatusCode::BAD_REQUEST, "LOGIN_FAILED")
+                };
+            axum::response::IntoResponse::into_response((
+                status,
+                Json(ErrorResponse {
+                    error: msg,
+                    code: code.to_string(),
+                    details: None,
+                }),
+            ))
         }
     }
 }
@@ -129,7 +143,14 @@ pub async fn refresh_token(
 ) -> Response {
     match state.user_service.refresh_token(&req.refresh_token).await {
         Ok(response) => json_response(StatusCode::OK, response),
-        Err(e) => axum::response::IntoResponse::into_response((StatusCode::UNAUTHORIZED, Json(ErrorResponse { error: e.to_string(), code: "INVALID_TOKEN".to_string(), details: None })))
+        Err(e) => axum::response::IntoResponse::into_response((
+            StatusCode::UNAUTHORIZED,
+            Json(ErrorResponse {
+                error: e.to_string(),
+                code: "INVALID_TOKEN".to_string(),
+                details: None,
+            }),
+        )),
     }
 }
 
@@ -165,19 +186,30 @@ pub async fn update_profile(
     Json(req): Json<UpdateProfileRequest>,
 ) -> Response {
     if let Err(e) = req.validate() {
-        return axum::response::IntoResponse::into_response((StatusCode::BAD_REQUEST, Json(ErrorResponse {
-            error: "Validation failed".to_string(),
-            code: "VALIDATION_ERROR".to_string(),
-            details: Some(serde_json::to_value(e).unwrap()),
-        })));
+        return axum::response::IntoResponse::into_response((
+            StatusCode::BAD_REQUEST,
+            Json(ErrorResponse {
+                error: "Validation failed".to_string(),
+                code: "VALIDATION_ERROR".to_string(),
+                details: Some(serde_json::to_value(e).unwrap()),
+            }),
+        ));
     }
 
-    match state.user_service.update_profile(user.id, req.display_name, req.bio, req.avatar_url).await {
+    match state
+        .user_service
+        .update_profile(user.id, req.display_name, req.bio, req.avatar_url)
+        .await
+    {
         Ok(profile) => json_response(StatusCode::OK, profile),
         Err(e) => axum::response::IntoResponse::into_response((
             StatusCode::BAD_REQUEST,
-            Json(ErrorResponse { error: e.to_string(), code: "UPDATE_FAILED".to_string(), details: None }),
-        ))
+            Json(ErrorResponse {
+                error: e.to_string(),
+                code: "UPDATE_FAILED".to_string(),
+                details: None,
+            }),
+        )),
     }
 }
 
@@ -199,15 +231,27 @@ pub async fn change_password(
     Json(req): Json<ChangePasswordRequest>,
 ) -> Response {
     if let Err(e) = req.validate() {
-        return axum::response::IntoResponse::into_response((StatusCode::BAD_REQUEST, Json(ErrorResponse {
-            error: "Validation failed".to_string(),
-            code: "VALIDATION_ERROR".to_string(),
-            details: Some(serde_json::to_value(e).unwrap()),
-        })));
+        return axum::response::IntoResponse::into_response((
+            StatusCode::BAD_REQUEST,
+            Json(ErrorResponse {
+                error: "Validation failed".to_string(),
+                code: "VALIDATION_ERROR".to_string(),
+                details: Some(serde_json::to_value(e).unwrap()),
+            }),
+        ));
     }
 
-    match state.user_service.change_password(user.id, &req.current_password, &req.new_password).await {
-        Ok(_) => axum::response::IntoResponse::into_response((StatusCode::OK, Json(MessageResponse { message: "Password changed successfully".to_string() }))),
+    match state
+        .user_service
+        .change_password(user.id, &req.current_password, &req.new_password)
+        .await
+    {
+        Ok(_) => axum::response::IntoResponse::into_response((
+            StatusCode::OK,
+            Json(MessageResponse {
+                message: "Password changed successfully".to_string(),
+            }),
+        )),
         Err(e) => {
             let msg = e.to_string();
             let (status, code) = if msg.contains("incorrect") {
@@ -215,7 +259,14 @@ pub async fn change_password(
             } else {
                 (StatusCode::BAD_REQUEST, "CHANGE_FAILED")
             };
-            axum::response::IntoResponse::into_response((status, Json(ErrorResponse { error: msg, code: code.to_string(), details: None })))
+            axum::response::IntoResponse::into_response((
+                status,
+                Json(ErrorResponse {
+                    error: msg,
+                    code: code.to_string(),
+                    details: None,
+                }),
+            ))
         }
     }
 }
@@ -236,12 +287,30 @@ pub async fn list_categories(
     if params.with_stats.unwrap_or(false) {
         match state.category_service.list_with_stats().await {
             Ok(categories) => json_response(StatusCode::OK, categories),
-            Err(e) => axum::response::IntoResponse::into_response((StatusCode::INTERNAL_SERVER_ERROR, Json(ErrorResponse { error: e.to_string(), code: "FETCH_FAILED".to_string(), details: None }))),
+            Err(e) => axum::response::IntoResponse::into_response((
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(ErrorResponse {
+                    error: e.to_string(),
+                    code: "FETCH_FAILED".to_string(),
+                    details: None,
+                }),
+            )),
         }
     } else {
-        match state.category_service.list(params.include_inactive.unwrap_or(false)).await {
+        match state
+            .category_service
+            .list(params.include_inactive.unwrap_or(false))
+            .await
+        {
             Ok(categories) => json_response(StatusCode::OK, categories),
-            Err(e) => axum::response::IntoResponse::into_response((StatusCode::INTERNAL_SERVER_ERROR, Json(ErrorResponse { error: e.to_string(), code: "FETCH_FAILED".to_string(), details: None }))),
+            Err(e) => axum::response::IntoResponse::into_response((
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(ErrorResponse {
+                    error: e.to_string(),
+                    code: "FETCH_FAILED".to_string(),
+                    details: None,
+                }),
+            )),
         }
     }
 }
@@ -266,11 +335,14 @@ pub async fn create_category(
     Json(req): Json<CreateCategoryRequest>,
 ) -> Response {
     if let Err(e) = req.validate() {
-        return axum::response::IntoResponse::into_response((StatusCode::BAD_REQUEST, Json(ErrorResponse {
-            error: "Validation failed".to_string(),
-            code: "VALIDATION_ERROR".to_string(),
-            details: Some(serde_json::to_value(e).unwrap()),
-        })));
+        return axum::response::IntoResponse::into_response((
+            StatusCode::BAD_REQUEST,
+            Json(ErrorResponse {
+                error: "Validation failed".to_string(),
+                code: "VALIDATION_ERROR".to_string(),
+                details: Some(serde_json::to_value(e).unwrap()),
+            }),
+        ));
     }
 
     match state.category_service.create(req, user.id, user.role).await {
@@ -284,7 +356,14 @@ pub async fn create_category(
             } else {
                 (StatusCode::BAD_REQUEST, "CREATE_FAILED")
             };
-            axum::response::IntoResponse::into_response((status, Json(ErrorResponse { error: msg, code: code.to_string(), details: None })))
+            axum::response::IntoResponse::into_response((
+                status,
+                Json(ErrorResponse {
+                    error: msg,
+                    code: code.to_string(),
+                    details: None,
+                }),
+            ))
         }
     }
 }
@@ -298,14 +377,25 @@ pub async fn create_category(
     ),
     tag = "categories"
 )]
-pub async fn get_category(
-    State(state): State<AppState>,
-    Path(id): Path<Uuid>,
-) -> Response {
+pub async fn get_category(State(state): State<AppState>, Path(id): Path<Uuid>) -> Response {
     match state.category_service.get(id).await {
         Ok(Some(category)) => json_response(StatusCode::OK, category),
-        Ok(None) => axum::response::IntoResponse::into_response((StatusCode::NOT_FOUND, Json(ErrorResponse { error: "Category not found".to_string(), code: "NOT_FOUND".to_string(), details: None }))),
-        Err(e) => axum::response::IntoResponse::into_response((StatusCode::INTERNAL_SERVER_ERROR, Json(ErrorResponse { error: e.to_string(), code: "FETCH_FAILED".to_string(), details: None }))),
+        Ok(None) => axum::response::IntoResponse::into_response((
+            StatusCode::NOT_FOUND,
+            Json(ErrorResponse {
+                error: "Category not found".to_string(),
+                code: "NOT_FOUND".to_string(),
+                details: None,
+            }),
+        )),
+        Err(e) => axum::response::IntoResponse::into_response((
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(ErrorResponse {
+                error: e.to_string(),
+                code: "FETCH_FAILED".to_string(),
+                details: None,
+            }),
+        )),
     }
 }
 
@@ -330,14 +420,21 @@ pub async fn update_category(
     Json(req): Json<UpdateCategoryRequest>,
 ) -> Response {
     if let Err(e) = req.validate() {
-        return axum::response::IntoResponse::into_response((StatusCode::BAD_REQUEST, Json(ErrorResponse {
-            error: "Validation failed".to_string(),
-            code: "VALIDATION_ERROR".to_string(),
-            details: Some(serde_json::to_value(e).unwrap()),
-        })));
+        return axum::response::IntoResponse::into_response((
+            StatusCode::BAD_REQUEST,
+            Json(ErrorResponse {
+                error: "Validation failed".to_string(),
+                code: "VALIDATION_ERROR".to_string(),
+                details: Some(serde_json::to_value(e).unwrap()),
+            }),
+        ));
     }
 
-    match state.category_service.update(id, req, user.id, user.role).await {
+    match state
+        .category_service
+        .update(id, req, user.id, user.role)
+        .await
+    {
         Ok(category) => json_response(StatusCode::OK, category),
         Err(e) => {
             let msg = e.to_string();
@@ -348,7 +445,14 @@ pub async fn update_category(
             } else {
                 (StatusCode::BAD_REQUEST, "UPDATE_FAILED")
             };
-            axum::response::IntoResponse::into_response((status, Json(ErrorResponse { error: msg, code: code.to_string(), details: None })))
+            axum::response::IntoResponse::into_response((
+                status,
+                Json(ErrorResponse {
+                    error: msg,
+                    code: code.to_string(),
+                    details: None,
+                }),
+            ))
         }
     }
 }
@@ -381,7 +485,14 @@ pub async fn delete_category(
             } else {
                 (StatusCode::INTERNAL_SERVER_ERROR, "DELETE_FAILED")
             };
-            axum::response::IntoResponse::into_response((status, Json(ErrorResponse { error: msg, code: code.to_string(), details: None })))
+            axum::response::IntoResponse::into_response((
+                status,
+                Json(ErrorResponse {
+                    error: msg,
+                    code: code.to_string(),
+                    details: None,
+                }),
+            ))
         }
     }
 }
@@ -408,11 +519,14 @@ pub async fn search(
     Query(params): Query<SearchThreadsParams>,
 ) -> Response {
     if let Err(e) = params.validate() {
-        return axum::response::IntoResponse::into_response((StatusCode::BAD_REQUEST, Json(ErrorResponse {
-            error: "Validation failed".to_string(),
-            code: "VALIDATION_ERROR".to_string(),
-            details: Some(serde_json::to_value(e).unwrap()),
-        })));
+        return axum::response::IntoResponse::into_response((
+            StatusCode::BAD_REQUEST,
+            Json(ErrorResponse {
+                error: "Validation failed".to_string(),
+                code: "VALIDATION_ERROR".to_string(),
+                details: Some(serde_json::to_value(e).unwrap()),
+            }),
+        ));
     }
 
     let pagination = PaginationParams {
@@ -421,9 +535,22 @@ pub async fn search(
     };
 
     // Search threads
-    let threads = match state.thread_service.search(&params.q, params.category_id, params.author_id, &pagination).await {
+    let threads = match state
+        .thread_service
+        .search(&params.q, params.category_id, params.author_id, &pagination)
+        .await
+    {
         Ok(response) => response,
-        Err(e) => return axum::response::IntoResponse::into_response((StatusCode::INTERNAL_SERVER_ERROR, Json(ErrorResponse { error: e.to_string(), code: "SEARCH_FAILED".to_string(), details: None }))),
+        Err(e) => {
+            return axum::response::IntoResponse::into_response((
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(ErrorResponse {
+                    error: e.to_string(),
+                    code: "SEARCH_FAILED".to_string(),
+                    details: None,
+                }),
+            ))
+        }
     };
 
     // Search users (simple search by username/display_name)
@@ -433,7 +560,11 @@ pub async fn search(
     };
 
     // Search categories
-    let categories = match state.category_service.search_categories(&params.q, 10).await {
+    let categories = match state
+        .category_service
+        .search_categories(&params.q, 10)
+        .await
+    {
         Ok(cats) => cats,
         Err(_) => vec![],
     };
@@ -467,9 +598,20 @@ pub async fn list_threads(
     Query(pagination): Query<PaginationParams>,
     Query(params): Query<ThreadListParams>,
 ) -> Response {
-    match state.thread_service.list(params.category_id, &pagination, params.sort.as_deref()).await {
+    match state
+        .thread_service
+        .list(params.category_id, &pagination, params.sort.as_deref())
+        .await
+    {
         Ok(response) => json_response(StatusCode::OK, response),
-        Err(e) => axum::response::IntoResponse::into_response((StatusCode::INTERNAL_SERVER_ERROR, Json(ErrorResponse { error: e.to_string(), code: "FETCH_FAILED".to_string(), details: None }))),
+        Err(e) => axum::response::IntoResponse::into_response((
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(ErrorResponse {
+                error: e.to_string(),
+                code: "FETCH_FAILED".to_string(),
+                details: None,
+            }),
+        )),
     }
 }
 
@@ -492,11 +634,14 @@ pub async fn create_thread(
     Json(req): Json<CreateThreadRequest>,
 ) -> Response {
     if let Err(e) = req.validate() {
-        return axum::response::IntoResponse::into_response((StatusCode::BAD_REQUEST, Json(ErrorResponse {
-            error: "Validation failed".to_string(),
-            code: "VALIDATION_ERROR".to_string(),
-            details: Some(serde_json::to_value(e).unwrap()),
-        })));
+        return axum::response::IntoResponse::into_response((
+            StatusCode::BAD_REQUEST,
+            Json(ErrorResponse {
+                error: "Validation failed".to_string(),
+                code: "VALIDATION_ERROR".to_string(),
+                details: Some(serde_json::to_value(e).unwrap()),
+            }),
+        ));
     }
 
     match state.thread_service.create(req, user.id).await {
@@ -508,7 +653,14 @@ pub async fn create_thread(
             } else {
                 (StatusCode::BAD_REQUEST, "CREATE_FAILED")
             };
-            axum::response::IntoResponse::into_response((status, Json(ErrorResponse { error: msg, code: code.to_string(), details: None })))
+            axum::response::IntoResponse::into_response((
+                status,
+                Json(ErrorResponse {
+                    error: msg,
+                    code: code.to_string(),
+                    details: None,
+                }),
+            ))
         }
     }
 }
@@ -522,14 +674,25 @@ pub async fn create_thread(
     ),
     tag = "threads"
 )]
-pub async fn get_thread(
-    State(state): State<AppState>,
-    Path(id): Path<Uuid>,
-) -> Response {
+pub async fn get_thread(State(state): State<AppState>, Path(id): Path<Uuid>) -> Response {
     match state.thread_service.get(id, true).await {
         Ok(Some(thread)) => json_response(StatusCode::OK, thread),
-        Ok(None) => axum::response::IntoResponse::into_response((StatusCode::NOT_FOUND, Json(ErrorResponse { error: "Thread not found".to_string(), code: "NOT_FOUND".to_string(), details: None }))),
-        Err(e) => axum::response::IntoResponse::into_response((StatusCode::INTERNAL_SERVER_ERROR, Json(ErrorResponse { error: e.to_string(), code: "FETCH_FAILED".to_string(), details: None }))),
+        Ok(None) => axum::response::IntoResponse::into_response((
+            StatusCode::NOT_FOUND,
+            Json(ErrorResponse {
+                error: "Thread not found".to_string(),
+                code: "NOT_FOUND".to_string(),
+                details: None,
+            }),
+        )),
+        Err(e) => axum::response::IntoResponse::into_response((
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(ErrorResponse {
+                error: e.to_string(),
+                code: "FETCH_FAILED".to_string(),
+                details: None,
+            }),
+        )),
     }
 }
 
@@ -546,10 +709,28 @@ pub async fn get_thread_by_slug(
     State(state): State<AppState>,
     Path((category_slug, thread_slug)): Path<(String, String)>,
 ) -> Response {
-    match state.thread_service.get_by_slug(&category_slug, &thread_slug, true).await {
+    match state
+        .thread_service
+        .get_by_slug(&category_slug, &thread_slug, true)
+        .await
+    {
         Ok(Some(thread)) => json_response(StatusCode::OK, thread),
-        Ok(None) => axum::response::IntoResponse::into_response((StatusCode::NOT_FOUND, Json(ErrorResponse { error: "Thread not found".to_string(), code: "NOT_FOUND".to_string(), details: None }))),
-        Err(e) => axum::response::IntoResponse::into_response((StatusCode::INTERNAL_SERVER_ERROR, Json(ErrorResponse { error: e.to_string(), code: "FETCH_FAILED".to_string(), details: None }))),
+        Ok(None) => axum::response::IntoResponse::into_response((
+            StatusCode::NOT_FOUND,
+            Json(ErrorResponse {
+                error: "Thread not found".to_string(),
+                code: "NOT_FOUND".to_string(),
+                details: None,
+            }),
+        )),
+        Err(e) => axum::response::IntoResponse::into_response((
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(ErrorResponse {
+                error: e.to_string(),
+                code: "FETCH_FAILED".to_string(),
+                details: None,
+            }),
+        )),
     }
 }
 
@@ -574,14 +755,21 @@ pub async fn update_thread(
     Json(req): Json<UpdateThreadRequest>,
 ) -> Response {
     if let Err(e) = req.validate() {
-        return axum::response::IntoResponse::into_response((StatusCode::BAD_REQUEST, Json(ErrorResponse {
-            error: "Validation failed".to_string(),
-            code: "VALIDATION_ERROR".to_string(),
-            details: Some(serde_json::to_value(e).unwrap()),
-        })));
+        return axum::response::IntoResponse::into_response((
+            StatusCode::BAD_REQUEST,
+            Json(ErrorResponse {
+                error: "Validation failed".to_string(),
+                code: "VALIDATION_ERROR".to_string(),
+                details: Some(serde_json::to_value(e).unwrap()),
+            }),
+        ));
     }
 
-    match state.thread_service.update(id, req, user.id, user.role).await {
+    match state
+        .thread_service
+        .update(id, req, user.id, user.role)
+        .await
+    {
         Ok(thread) => json_response(StatusCode::OK, thread),
         Err(e) => {
             let msg = e.to_string();
@@ -592,7 +780,14 @@ pub async fn update_thread(
             } else {
                 (StatusCode::BAD_REQUEST, "UPDATE_FAILED")
             };
-            axum::response::IntoResponse::into_response((status, Json(ErrorResponse { error: msg, code: code.to_string(), details: None })))
+            axum::response::IntoResponse::into_response((
+                status,
+                Json(ErrorResponse {
+                    error: msg,
+                    code: code.to_string(),
+                    details: None,
+                }),
+            ))
         }
     }
 }
@@ -625,7 +820,14 @@ pub async fn delete_thread(
             } else {
                 (StatusCode::INTERNAL_SERVER_ERROR, "DELETE_FAILED")
             };
-            axum::response::IntoResponse::into_response((status, Json(ErrorResponse { error: msg, code: code.to_string(), details: None })))
+            axum::response::IntoResponse::into_response((
+                status,
+                Json(ErrorResponse {
+                    error: msg,
+                    code: code.to_string(),
+                    details: None,
+                }),
+            ))
         }
     }
 }
@@ -651,7 +853,14 @@ pub async fn list_posts(
 ) -> Response {
     match state.post_service.list(thread_id, &pagination).await {
         Ok(response) => json_response(StatusCode::OK, response),
-        Err(e) => axum::response::IntoResponse::into_response((StatusCode::INTERNAL_SERVER_ERROR, Json(ErrorResponse { error: e.to_string(), code: "FETCH_FAILED".to_string(), details: None }))),
+        Err(e) => axum::response::IntoResponse::into_response((
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(ErrorResponse {
+                error: e.to_string(),
+                code: "FETCH_FAILED".to_string(),
+                details: None,
+            }),
+        )),
     }
 }
 
@@ -676,11 +885,14 @@ pub async fn create_post(
     Json(req): Json<CreatePostRequest>,
 ) -> Response {
     if let Err(e) = req.validate() {
-        return axum::response::IntoResponse::into_response((StatusCode::BAD_REQUEST, Json(ErrorResponse {
-            error: "Validation failed".to_string(),
-            code: "VALIDATION_ERROR".to_string(),
-            details: Some(serde_json::to_value(e).unwrap()),
-        })));
+        return axum::response::IntoResponse::into_response((
+            StatusCode::BAD_REQUEST,
+            Json(ErrorResponse {
+                error: "Validation failed".to_string(),
+                code: "VALIDATION_ERROR".to_string(),
+                details: Some(serde_json::to_value(e).unwrap()),
+            }),
+        ));
     }
 
     match state.post_service.create(thread_id, req, user.id).await {
@@ -694,7 +906,14 @@ pub async fn create_post(
             } else {
                 (StatusCode::BAD_REQUEST, "CREATE_FAILED")
             };
-            axum::response::IntoResponse::into_response((status, Json(ErrorResponse { error: msg, code: code.to_string(), details: None })))
+            axum::response::IntoResponse::into_response((
+                status,
+                Json(ErrorResponse {
+                    error: msg,
+                    code: code.to_string(),
+                    details: None,
+                }),
+            ))
         }
     }
 }
@@ -720,11 +939,14 @@ pub async fn update_post(
     Json(req): Json<UpdatePostRequest>,
 ) -> Response {
     if let Err(e) = req.validate() {
-        return axum::response::IntoResponse::into_response((StatusCode::BAD_REQUEST, Json(ErrorResponse {
-            error: "Validation failed".to_string(),
-            code: "VALIDATION_ERROR".to_string(),
-            details: Some(serde_json::to_value(e).unwrap()),
-        })));
+        return axum::response::IntoResponse::into_response((
+            StatusCode::BAD_REQUEST,
+            Json(ErrorResponse {
+                error: "Validation failed".to_string(),
+                code: "VALIDATION_ERROR".to_string(),
+                details: Some(serde_json::to_value(e).unwrap()),
+            }),
+        ));
     }
 
     match state.post_service.update(id, req, user.id, user.role).await {
@@ -738,7 +960,14 @@ pub async fn update_post(
             } else {
                 (StatusCode::BAD_REQUEST, "UPDATE_FAILED")
             };
-            axum::response::IntoResponse::into_response((status, Json(ErrorResponse { error: msg, code: code.to_string(), details: None })))
+            axum::response::IntoResponse::into_response((
+                status,
+                Json(ErrorResponse {
+                    error: msg,
+                    code: code.to_string(),
+                    details: None,
+                }),
+            ))
         }
     }
 }
@@ -760,7 +989,11 @@ pub async fn mark_solution(
     AuthUser(user): AuthUser,
     Path(id): Path<Uuid>,
 ) -> Response {
-    match state.post_service.mark_solution(id, user.id, user.role).await {
+    match state
+        .post_service
+        .mark_solution(id, user.id, user.role)
+        .await
+    {
         Ok(post) => json_response(StatusCode::OK, post),
         Err(e) => {
             let msg = e.to_string();
@@ -771,7 +1004,14 @@ pub async fn mark_solution(
             } else {
                 (StatusCode::BAD_REQUEST, "MARK_FAILED")
             };
-            axum::response::IntoResponse::into_response((status, Json(ErrorResponse { error: msg, code: code.to_string(), details: None })))
+            axum::response::IntoResponse::into_response((
+                status,
+                Json(ErrorResponse {
+                    error: msg,
+                    code: code.to_string(),
+                    details: None,
+                }),
+            ))
         }
     }
 }
@@ -793,7 +1033,11 @@ pub async fn unmark_solution(
     AuthUser(user): AuthUser,
     Path(id): Path<Uuid>,
 ) -> Response {
-    match state.post_service.unmark_solution(id, user.id, user.role).await {
+    match state
+        .post_service
+        .unmark_solution(id, user.id, user.role)
+        .await
+    {
         Ok(post) => json_response(StatusCode::OK, post),
         Err(e) => {
             let msg = e.to_string();
@@ -804,7 +1048,14 @@ pub async fn unmark_solution(
             } else {
                 (StatusCode::BAD_REQUEST, "UNMARK_FAILED")
             };
-            axum::response::IntoResponse::into_response((status, Json(ErrorResponse { error: msg, code: code.to_string(), details: None })))
+            axum::response::IntoResponse::into_response((
+                status,
+                Json(ErrorResponse {
+                    error: msg,
+                    code: code.to_string(),
+                    details: None,
+                }),
+            ))
         }
     }
 }
@@ -837,7 +1088,14 @@ pub async fn delete_post(
             } else {
                 (StatusCode::INTERNAL_SERVER_ERROR, "DELETE_FAILED")
             };
-            axum::response::IntoResponse::into_response((status, Json(ErrorResponse { error: msg, code: code.to_string(), details: None })))
+            axum::response::IntoResponse::into_response((
+                status,
+                Json(ErrorResponse {
+                    error: msg,
+                    code: code.to_string(),
+                    details: None,
+                }),
+            ))
         }
     }
 }

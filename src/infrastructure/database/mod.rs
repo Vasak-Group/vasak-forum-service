@@ -1,6 +1,6 @@
+use crate::config::DatabaseConfig;
 use sqlx::{postgres::PgPoolOptions, PgPool};
 use std::time::Duration;
-use crate::config::DatabaseConfig;
 
 pub async fn create_pool(config: &DatabaseConfig) -> anyhow::Result<PgPool> {
     let pool = PgPoolOptions::new()
@@ -84,12 +84,10 @@ pub mod repositories {
         }
 
         pub async fn find_by_email_or_username(&self, identifier: &str) -> Result<Option<User>> {
-            let row = sqlx::query(
-                "SELECT * FROM users WHERE email = $1 OR username = $1"
-            )
-            .bind(identifier)
-            .fetch_optional(&self.pool)
-            .await?;
+            let row = sqlx::query("SELECT * FROM users WHERE email = $1 OR username = $1")
+                .bind(identifier)
+                .fetch_optional(&self.pool)
+                .await?;
             Ok(row.map(|r| Self::row_to_user(&r)))
         }
 
@@ -106,7 +104,11 @@ pub mod repositories {
             .bind(limit)
             .fetch_all(&self.pool)
             .await?;
-            Ok(rows.iter().map(Self::row_to_user).map(|u| u.into()).collect())
+            Ok(rows
+                .iter()
+                .map(Self::row_to_user)
+                .map(|u| u.into())
+                .collect())
         }
 
         pub async fn update_last_login(&self, id: Uuid) -> Result<()> {
@@ -118,7 +120,13 @@ pub mod repositories {
             Ok(())
         }
 
-        pub async fn update_profile(&self, id: Uuid, display_name: Option<String>, bio: Option<String>, avatar_url: Option<String>) -> Result<User> {
+        pub async fn update_profile(
+            &self,
+            id: Uuid,
+            display_name: Option<String>,
+            bio: Option<String>,
+            avatar_url: Option<String>,
+        ) -> Result<User> {
             let row = sqlx::query(
                 r#"
                 UPDATE users 
@@ -236,7 +244,11 @@ pub mod repositories {
             Ok(row.map(|r| Self::row_to_category(&r)))
         }
 
-        pub async fn update(&self, id: Uuid, req: &crate::domain::models::UpdateCategoryRequest) -> Result<Category> {
+        pub async fn update(
+            &self,
+            id: Uuid,
+            req: &crate::domain::models::UpdateCategoryRequest,
+        ) -> Result<Category> {
             let row = sqlx::query(
                 r#"
                 UPDATE categories 
@@ -439,7 +451,11 @@ pub mod repositories {
             Ok(row.map(|r| Self::row_to_thread_with_details(&r)))
         }
 
-        pub async fn find_by_slug(&self, category_slug: &str, thread_slug: &str) -> Result<Option<ThreadWithDetails>> {
+        pub async fn find_by_slug(
+            &self,
+            category_slug: &str,
+            thread_slug: &str,
+        ) -> Result<Option<ThreadWithDetails>> {
             let row = sqlx::query(
                 r#"
                 SELECT 
@@ -533,17 +549,17 @@ pub mod repositories {
             let offset = pagination.offset();
             let limit = pagination.limit();
 
-            let ts_query = format!("websearch_to_tsquery('spanish', $1)");
-            
-            let mut where_conditions = vec![format!("search_vector @@ {}", ts_query)];
+            let ts_query = "websearch_to_tsquery('spanish', $1)".to_string();
+
+            let mut where_conditions = vec![format!("t.search_vector @@ {}", ts_query)];
             let mut param_index = 2;
 
-            if let Some(cat_id) = category_id {
+            if let Some(_cat_id) = category_id {
                 where_conditions.push(format!("t.category_id = ${}", param_index));
                 param_index += 1;
             }
 
-            if let Some(auth_id) = author_id {
+            if let Some(_auth_id) = author_id {
                 where_conditions.push(format!("t.author_id = ${}", param_index));
                 param_index += 1;
             }
@@ -581,7 +597,10 @@ pub mod repositories {
                 ORDER BY rank DESC, t.is_pinned DESC, t.last_activity_at DESC
                 LIMIT ${} OFFSET ${}
                 "#,
-                ts_query, where_clause, param_index, param_index + 1
+                ts_query,
+                where_clause,
+                param_index,
+                param_index + 1
             );
 
             let mut query_builder = sqlx::query(&search_query).bind(query);
@@ -772,7 +791,7 @@ pub mod repositories {
 
         pub async fn update(&self, id: Uuid, content: &str) -> Result<Post> {
             let row = sqlx::query(
-                "UPDATE posts SET content = $1, updated_at = $2 WHERE id = $3 RETURNING *"
+                "UPDATE posts SET content = $1, updated_at = $2 WHERE id = $3 RETURNING *",
             )
             .bind(content)
             .bind(Utc::now())
@@ -782,7 +801,12 @@ pub mod repositories {
             Ok(Self::row_to_post(&row))
         }
 
-        pub async fn mark_solution(&self, id: Uuid, thread_id: Uuid, is_solution: bool) -> Result<()> {
+        pub async fn mark_solution(
+            &self,
+            id: Uuid,
+            thread_id: Uuid,
+            is_solution: bool,
+        ) -> Result<()> {
             let mut tx = self.pool.begin().await?;
 
             sqlx::query("UPDATE posts SET is_solution = false WHERE thread_id = $1")

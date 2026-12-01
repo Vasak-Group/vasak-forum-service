@@ -9,12 +9,12 @@ use axum::{
 };
 use std::str::FromStr;
 use std::sync::Arc;
-use tower_http::cors::{AllowHeaders, AllowMethods, AllowOrigin, CorsLayer};
-use tower_http::trace::TraceLayer;
+use std::time::Duration;
 use tower_http::compression::CompressionLayer;
+use tower_http::cors::{AllowHeaders, AllowMethods, AllowOrigin, CorsLayer};
 use tower_http::limit::RequestBodyLimitLayer;
 use tower_http::timeout::TimeoutLayer;
-use std::time::Duration;
+use tower_http::trace::TraceLayer;
 
 pub fn cors_layer(config: &AppConfig) -> CorsLayer {
     let allowed_origins: Vec<HeaderValue> = config
@@ -66,10 +66,7 @@ where
         .layer(cors_layer(config))
 }
 
-pub async fn add_auth_extensions(
-    mut request: Request,
-    next: Next,
-) -> Result<Response, StatusCode> {
+pub async fn add_auth_extensions(request: Request, next: Next) -> Result<Response, StatusCode> {
     // This middleware adds the auth service to extensions for extractors
     // The actual services are added at the router level
     Ok(next.run(request).await)

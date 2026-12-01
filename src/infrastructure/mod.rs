@@ -1,3 +1,3 @@
 pub mod auth;
-pub mod database;
 pub mod cache;
+pub mod database;

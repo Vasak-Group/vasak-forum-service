@@ -24,7 +24,9 @@ impl MemoryCache {
     }
 
     fn is_expired(&self, entry: &CacheEntry) -> bool {
-        entry.expires_at.map_or(false, |exp| std::time::Instant::now() > exp)
+        entry
+            .expires_at
+            .map_or(false, |exp| std::time::Instant::now() > exp)
     }
 
     /// Get a value from cache
@@ -41,7 +43,12 @@ impl MemoryCache {
     }
 
     /// Set a value in cache
-    pub async fn set<T: Serialize + Send>(&self, key: &str, value: &T, ttl: Duration) -> anyhow::Result<()> {
+    pub async fn set<T: Serialize + Send>(
+        &self,
+        key: &str,
+        value: &T,
+        ttl: Duration,
+    ) -> anyhow::Result<()> {
         let bytes = serde_json::to_vec(value)?;
         let expires_at = if ttl.as_secs() > 0 {
             Some(std::time::Instant::now() + ttl)
@@ -49,7 +56,13 @@ impl MemoryCache {
             None
         };
         let mut data = self.data.write().await;
-        data.insert(key.to_string(), CacheEntry { value: bytes, expires_at });
+        data.insert(
+            key.to_string(),
+            CacheEntry {
+                value: bytes,
+                expires_at,
+            },
+        );
         Ok(())
     }
 
@@ -104,7 +117,10 @@ pub mod redis_cache {
             Ok(Self { conn })
         }
 
-        pub async fn get<T: DeserializeOwned + Send>(&self, key: &str) -> anyhow::Result<Option<T>> {
+        pub async fn get<T: DeserializeOwned + Send>(
+            &self,
+            key: &str,
+        ) -> anyhow::Result<Option<T>> {
             let mut conn = self.conn.clone();
             let value: Option<Vec<u8>> = conn.get(key).await?;
             if let Some(bytes) = value {
@@ -114,7 +130,12 @@ pub mod redis_cache {
             }
         }
 
-        pub async fn set<T: Serialize + Send>(&self, key: &str, value: &T, ttl: Duration) -> anyhow::Result<()> {
+        pub async fn set<T: Serialize + Send>(
+            &self,
+            key: &str,
+            value: &T,
+            ttl: Duration,
+        ) -> anyhow::Result<()> {
             let mut conn = self.conn.clone();
             let json = serde_json::to_vec(value)?;
             if ttl.as_secs() > 0 {
@@ -152,14 +173,18 @@ pub async fn create_cache(redis_url: Option<String>) -> anyhow::Result<Arc<Memor
                 let cache = redis_cache::RedisCache::new(&url, 10).await?;
                 // Note: RedisCache doesn't implement the same trait, so we'd need a wrapper
                 // For now, fall back to memory cache
-                tracing::warn!("Redis URL provided but RedisCache not fully integrated, using memory cache");
+                tracing::warn!(
+                    "Redis URL provided but RedisCache not fully integrated, using memory cache"
+                );
             }
             #[cfg(not(feature = "redis-cache"))]
             {
-                tracing::warn!("Redis URL provided but redis-cache feature not enabled, using memory cache");
+                tracing::warn!(
+                    "Redis URL provided but redis-cache feature not enabled, using memory cache"
+                );
             }
         }
     }
-    
+
     Ok(Arc::new(MemoryCache::new()))
 }
