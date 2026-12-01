@@ -1,5 +1,5 @@
 use crate::application::services::{CategoryService, PostService, ThreadService, UserService};
-use crate::domain::models::*;
+use crate::domain::models::{*, SearchThreadsParams};
 use crate::presentation::extractors::{AuthUser, OptionalAuthUser};
 use axum::{
     body::Body,
@@ -384,6 +384,67 @@ pub async fn delete_category(
             axum::response::IntoResponse::into_response((status, Json(ErrorResponse { error: msg, code: code.to_string(), details: None })))
         }
     }
+}
+
+// Search handlers
+#[utoipa::path(
+    get,
+    path = "/api/search",
+    params(
+        ("q" = String, Query, description = "Search query"),
+        ("category_id" = Option<Uuid>, Query, description = "Filter by category"),
+        ("author_id" = Option<Uuid>, Query, description = "Filter by author"),
+        ("page" = Option<u32>, Query, description = "Page number"),
+        ("per_page" = Option<u32>, Query, description = "Items per page")
+    ),
+    responses(
+        (status = 200, description = "Search results", body = SearchResult),
+        (status = 400, description = "Validation error", body = ErrorResponse),
+    ),
+    tag = "search"
+)]
+pub async fn search(
+    State(state): State<AppState>,
+    Query(params): Query<SearchThreadsParams>,
+) -> Response {
+    if let Err(e) = params.validate() {
+        return axum::response::IntoResponse::into_response((StatusCode::BAD_REQUEST, Json(ErrorResponse {
+            error: "Validation failed".to_string(),
+            code: "VALIDATION_ERROR".to_string(),
+            details: Some(serde_json::to_value(e).unwrap()),
+        })));
+    }
+
+    let pagination = PaginationParams {
+        page: params.page,
+        per_page: params.per_page,
+    };
+
+    // Search threads
+    let threads = match state.thread_service.search(&params.q, params.category_id, params.author_id, &pagination).await {
+        Ok(response) => response,
+        Err(e) => return axum::response::IntoResponse::into_response((StatusCode::INTERNAL_SERVER_ERROR, Json(ErrorResponse { error: e.to_string(), code: "SEARCH_FAILED".to_string(), details: None }))),
+    };
+
+    // Search users (simple search by username/display_name)
+    let users = match state.user_service.search_users(&params.q, 10).await {
+        Ok(users) => users,
+        Err(_) => vec![],
+    };
+
+    // Search categories
+    let categories = match state.category_service.search_categories(&params.q, 10).await {
+        Ok(cats) => cats,
+        Err(_) => vec![],
+    };
+
+    let result = SearchResult {
+        threads,
+        users,
+        categories,
+    };
+
+    json_response(StatusCode::OK, result)
 }
 
 // Thread handlers

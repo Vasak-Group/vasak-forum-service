@@ -1,4 +1,4 @@
-use crate::application::handlers::*;
+use crate::application::handlers::{*, search};
 use crate::presentation::middleware::apply_layers;
 use axum::{
     routing::{delete, get, post, put},
@@ -105,7 +105,8 @@ pub fn create_router(
         .nest("/auth", auth_routes)
         .nest("/categories", category_routes)
         .nest("/threads", thread_routes)
-        .nest("/posts", post_routes);
+        .nest("/posts", post_routes)
+        .route("/search", get(search));
 
     let app_state = crate::application::handlers::AppState {
         user_service,

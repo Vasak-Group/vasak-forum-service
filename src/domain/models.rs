@@ -343,3 +343,21 @@ pub struct ErrorResponse {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub details: Option<serde_json::Value>,
 }
+
+// Search DTOs
+#[derive(Debug, Deserialize, Validate, ToSchema)]
+pub struct SearchThreadsParams {
+    #[validate(length(min = 2, max = 200, message = "Query must be 2-200 characters"))]
+    pub q: String,
+    pub category_id: Option<Uuid>,
+    pub author_id: Option<Uuid>,
+    pub page: Option<u32>,
+    pub per_page: Option<u32>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct SearchResult {
+    pub threads: PaginatedResponse<ThreadWithDetails>,
+    pub users: Vec<UserProfile>,
+    pub categories: Vec<Category>,
+}

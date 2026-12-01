@@ -93,6 +93,22 @@ pub mod repositories {
             Ok(row.map(|r| Self::row_to_user(&r)))
         }
 
+        pub async fn search(&self, query: &str, limit: i64) -> Result<Vec<UserProfile>> {
+            let rows = sqlx::query(
+                r#"
+                SELECT * FROM users
+                WHERE search_vector @@ websearch_to_tsquery('spanish', $1)
+                ORDER BY ts_rank_cd(search_vector, websearch_to_tsquery('spanish', $1)) DESC
+                LIMIT $2
+                "#,
+            )
+            .bind(query)
+            .bind(limit)
+            .fetch_all(&self.pool)
+            .await?;
+            Ok(rows.iter().map(Self::row_to_user).map(|u| u.into()).collect())
+        }
+
         pub async fn update_last_login(&self, id: Uuid) -> Result<()> {
             sqlx::query("UPDATE users SET last_login_at = $1, updated_at = $1 WHERE id = $2")
                 .bind(Utc::now())
@@ -322,6 +338,23 @@ pub mod repositories {
                 last_thread: last_thread.and_then(|v| serde_json::from_value(v).ok()),
             }
         }
+
+        pub async fn search(&self, query: &str, limit: i64) -> Result<Vec<Category>> {
+            let rows = sqlx::query(
+                r#"
+                SELECT * FROM categories
+                WHERE search_vector @@ websearch_to_tsquery('spanish', $1)
+                AND is_active = true
+                ORDER BY ts_rank_cd(search_vector, websearch_to_tsquery('spanish', $1)) DESC
+                LIMIT $2
+                "#,
+            )
+            .bind(query)
+            .bind(limit)
+            .fetch_all(&self.pool)
+            .await?;
+            Ok(rows.iter().map(Self::row_to_category).collect())
+        }
     }
 
     #[derive(Debug, Serialize)]
@@ -483,6 +516,84 @@ pub mod repositories {
                 .bind(offset)
                 .fetch_all(&self.pool)
                 .await?;
+
+            let data = rows.iter().map(Self::row_to_thread_with_details).collect();
+            Ok(PaginatedResponse::new(data, total, page, per_page))
+        }
+
+        pub async fn search(
+            &self,
+            query: &str,
+            category_id: Option<Uuid>,
+            author_id: Option<Uuid>,
+            pagination: &PaginationParams,
+        ) -> Result<PaginatedResponse<ThreadWithDetails>> {
+            let page = pagination.page();
+            let per_page = pagination.per_page();
+            let offset = pagination.offset();
+            let limit = pagination.limit();
+
+            let ts_query = format!("websearch_to_tsquery('spanish', $1)");
+            
+            let mut where_conditions = vec![format!("search_vector @@ {}", ts_query)];
+            let mut param_index = 2;
+
+            if let Some(cat_id) = category_id {
+                where_conditions.push(format!("t.category_id = ${}", param_index));
+                param_index += 1;
+            }
+
+            if let Some(auth_id) = author_id {
+                where_conditions.push(format!("t.author_id = ${}", param_index));
+                param_index += 1;
+            }
+
+            let where_clause = if where_conditions.is_empty() {
+                "".to_string()
+            } else {
+                format!("WHERE {}", where_conditions.join(" AND "))
+            };
+
+            let count_query = format!("SELECT COUNT(*) FROM threads t {}", where_clause);
+            let mut count_builder = sqlx::query_scalar(&count_query).bind(query);
+            if let Some(cat_id) = category_id {
+                count_builder = count_builder.bind(cat_id);
+            }
+            if let Some(auth_id) = author_id {
+                count_builder = count_builder.bind(auth_id);
+            }
+            let total: i64 = count_builder.fetch_one(&self.pool).await?;
+
+            let search_query = format!(
+                r#"
+                SELECT 
+                    t.*,
+                    c.name as category_name,
+                    c.slug as category_slug,
+                    u.username as author_username,
+                    u.display_name as author_display_name,
+                    u.avatar_url as author_avatar_url,
+                    ts_rank_cd(t.search_vector, {}) as rank
+                FROM threads t
+                JOIN categories c ON t.category_id = c.id
+                JOIN users u ON t.author_id = u.id
+                {}
+                ORDER BY rank DESC, t.is_pinned DESC, t.last_activity_at DESC
+                LIMIT ${} OFFSET ${}
+                "#,
+                ts_query, where_clause, param_index, param_index + 1
+            );
+
+            let mut query_builder = sqlx::query(&search_query).bind(query);
+            if let Some(cat_id) = category_id {
+                query_builder = query_builder.bind(cat_id);
+            }
+            if let Some(auth_id) = author_id {
+                query_builder = query_builder.bind(auth_id);
+            }
+            query_builder = query_builder.bind(limit).bind(offset);
+
+            let rows = query_builder.fetch_all(&self.pool).await?;
 
             let data = rows.iter().map(Self::row_to_thread_with_details).collect();
             Ok(PaginatedResponse::new(data, total, page, per_page))

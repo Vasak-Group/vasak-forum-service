@@ -130,6 +130,10 @@ impl UserService {
         self.user_repo.update_password(user_id, &new_hash).await?;
         Ok(())
     }
+
+    pub async fn search_users(&self, query: &str, limit: i64) -> Result<Vec<UserProfile>> {
+        self.user_repo.search(query, limit).await
+    }
 }
 
 pub struct CategoryService {
@@ -175,6 +179,10 @@ impl CategoryService {
 
     pub async fn list_with_stats(&self) -> Result<Vec<crate::infrastructure::database::repositories::CategoryWithStats>> {
         self.category_repo.get_with_stats().await
+    }
+
+    pub async fn search_categories(&self, query: &str, limit: i64) -> Result<Vec<Category>> {
+        self.category_repo.search(query, limit).await
     }
 
     pub async fn get(&self, id: Uuid) -> Result<Option<Category>> {
@@ -269,6 +277,16 @@ impl ThreadService {
         sort: Option<&str>,
     ) -> Result<PaginatedResponse<ThreadWithDetails>> {
         self.thread_repo.list(category_id, pagination, sort).await
+    }
+
+    pub async fn search(
+        &self,
+        query: &str,
+        category_id: Option<Uuid>,
+        author_id: Option<Uuid>,
+        pagination: &PaginationParams,
+    ) -> Result<PaginatedResponse<ThreadWithDetails>> {
+        self.thread_repo.search(query, category_id, author_id, pagination).await
     }
 
     pub async fn update(&self, id: Uuid, req: UpdateThreadRequest, actor_id: Uuid, actor_role: UserRole) -> Result<ThreadWithDetails> {
