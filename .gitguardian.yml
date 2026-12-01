@@ -1,0 +1,6 @@
+# GitGuardian configuration
+# https://doc.gitguardian.com/secrets-detection/gitguardian-config
+
+paths-ignore:
+  - ".env.example"
+  - "*.example"
