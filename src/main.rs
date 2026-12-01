@@ -1,0 +1,85 @@
+use std::net::SocketAddr;
+use std::sync::Arc;
+use tokio::signal;
+use tracing::{info, error};
+
+mod config;
+mod domain;
+mod infrastructure;
+mod application;
+mod presentation;
+
+use config::AppConfig;
+use infrastructure::database::create_pool;
+use infrastructure::auth::AuthService;
+use application::services::{UserService, CategoryService, ThreadService, PostService};
+use presentation::routes::create_router;
+use presentation::middleware::apply_layers;
+
+#[tokio::main]
+async fn main() -> anyhow::Result<()> {
+    // Initialize tracing
+    tracing_subscriber::fmt()
+        .with_env_filter(tracing_subscriber::EnvFilter::from_default_env())
+        .json()
+        .init();
+
+    // Load configuration
+    let config = Arc::new(AppConfig::load()?);
+    info!("Configuration loaded");
+
+    // Create database pool
+    let pool = create_pool(&config.database).await?;
+    info!("Database pool created and migrations run");
+
+    // Create services
+    let auth_service = Arc::new(AuthService::new(config.jwt.clone()));
+    let user_service = Arc::new(UserService::new(pool.clone(), auth_service.clone()));
+    let category_service = Arc::new(CategoryService::new(pool.clone()));
+    let thread_service = Arc::new(ThreadService::new(pool.clone()));
+    let post_service = Arc::new(PostService::new(pool.clone()));
+
+    // Create router
+    let app = create_router(user_service, category_service, thread_service, post_service);
+    let app = apply_layers(app, &config);
+
+    // Start server
+    let addr = config.server.address();
+    info!("Starting server on {}", addr);
+
+    let listener = tokio::net::TcpListener::bind(addr).await?;
+    axum::serve(listener, app)
+        .with_graceful_shutdown(shutdown_signal())
+        .await?;
+
+    info!("Server stopped gracefully");
+    Ok(())
+}
+
+async fn shutdown_signal() {
+    let ctrl_c = async {
+        signal::ctrl_c()
+            .await
+            .expect("Failed to install Ctrl+C handler");
+    };
+
+    #[cfg(unix)]
+    let terminate = async {
+        signal::unix::signal(signal::unix::SignalKind::terminate())
+            .expect("Failed to install signal handler")
+            .recv()
+            .await;
+    };
+
+    #[cfg(not(unix))]
+    let terminate = std::future::pending::<()>();
+
+    tokio::select! {
+        _ = ctrl_c => {
+            info!("Received Ctrl+C, shutting down...");
+        },
+        _ = terminate => {
+            info!("Received SIGTERM, shutting down...");
+        },
+    }
+}

@@ -1,0 +1,732 @@
+use sqlx::{postgres::PgPoolOptions, PgPool};
+use std::time::Duration;
+use crate::config::DatabaseConfig;
+
+pub async fn create_pool(config: &DatabaseConfig) -> anyhow::Result<PgPool> {
+    let pool = PgPoolOptions::new()
+        .max_connections(config.max_connections)
+        .min_connections(config.min_connections)
+        .acquire_timeout(Duration::from_secs(config.acquire_timeout))
+        .idle_timeout(Duration::from_secs(config.idle_timeout))
+        .max_lifetime(Duration::from_secs(config.max_lifetime))
+        .connect(&config.url)
+        .await?;
+
+    sqlx::migrate!("./migrations").run(&pool).await?;
+
+    Ok(pool)
+}
+
+pub mod repositories {
+    use super::*;
+    use crate::domain::models::*;
+    use anyhow::Result;
+    use chrono::{DateTime, Utc};
+    use serde::{Deserialize, Serialize};
+    use sqlx::Row;
+    use uuid::Uuid;
+
+    pub struct UserRepository {
+        pool: PgPool,
+    }
+
+    impl UserRepository {
+        pub fn new(pool: PgPool) -> Self {
+            Self { pool }
+        }
+
+        pub async fn create(&self, user: &User) -> Result<User> {
+            let row = sqlx::query(
+                r#"
+                INSERT INTO users (id, email, username, password_hash, display_name, role, is_email_verified, is_active, created_at, updated_at)
+                VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+                RETURNING *
+                "#,
+            )
+            .bind(user.id)
+            .bind(&user.email)
+            .bind(&user.username)
+            .bind(&user.password_hash)
+            .bind(&user.display_name)
+            .bind(user.role as UserRole)
+            .bind(user.is_email_verified)
+            .bind(user.is_active)
+            .bind(user.created_at)
+            .bind(user.updated_at)
+            .fetch_one(&self.pool)
+            .await?;
+
+            Ok(Self::row_to_user(&row))
+        }
+
+        pub async fn find_by_id(&self, id: Uuid) -> Result<Option<User>> {
+            let row = sqlx::query("SELECT * FROM users WHERE id = $1")
+                .bind(id)
+                .fetch_optional(&self.pool)
+                .await?;
+            Ok(row.map(|r| Self::row_to_user(&r)))
+        }
+
+        pub async fn find_by_email(&self, email: &str) -> Result<Option<User>> {
+            let row = sqlx::query("SELECT * FROM users WHERE email = $1")
+                .bind(email)
+                .fetch_optional(&self.pool)
+                .await?;
+            Ok(row.map(|r| Self::row_to_user(&r)))
+        }
+
+        pub async fn find_by_username(&self, username: &str) -> Result<Option<User>> {
+            let row = sqlx::query("SELECT * FROM users WHERE username = $1")
+                .bind(username)
+                .fetch_optional(&self.pool)
+                .await?;
+            Ok(row.map(|r| Self::row_to_user(&r)))
+        }
+
+        pub async fn find_by_email_or_username(&self, identifier: &str) -> Result<Option<User>> {
+            let row = sqlx::query(
+                "SELECT * FROM users WHERE email = $1 OR username = $1"
+            )
+            .bind(identifier)
+            .fetch_optional(&self.pool)
+            .await?;
+            Ok(row.map(|r| Self::row_to_user(&r)))
+        }
+
+        pub async fn update_last_login(&self, id: Uuid) -> Result<()> {
+            sqlx::query("UPDATE users SET last_login_at = $1, updated_at = $1 WHERE id = $2")
+                .bind(Utc::now())
+                .bind(id)
+                .execute(&self.pool)
+                .await?;
+            Ok(())
+        }
+
+        pub async fn update_profile(&self, id: Uuid, display_name: Option<String>, bio: Option<String>, avatar_url: Option<String>) -> Result<User> {
+            let row = sqlx::query(
+                r#"
+                UPDATE users 
+                SET display_name = COALESCE($1, display_name),
+                    bio = COALESCE($2, bio),
+                    avatar_url = COALESCE($3, avatar_url),
+                    updated_at = $4
+                WHERE id = $5
+                RETURNING *
+                "#,
+            )
+            .bind(display_name)
+            .bind(bio)
+            .bind(avatar_url)
+            .bind(Utc::now())
+            .bind(id)
+            .fetch_one(&self.pool)
+            .await?;
+            Ok(Self::row_to_user(&row))
+        }
+
+        pub async fn update_password(&self, id: Uuid, password_hash: &str) -> Result<()> {
+            sqlx::query("UPDATE users SET password_hash = $1, updated_at = $2 WHERE id = $3")
+                .bind(password_hash)
+                .bind(Utc::now())
+                .bind(id)
+                .execute(&self.pool)
+                .await?;
+            Ok(())
+        }
+
+        pub async fn verify_email(&self, id: Uuid) -> Result<()> {
+            sqlx::query("UPDATE users SET is_email_verified = true, updated_at = $1 WHERE id = $2")
+                .bind(Utc::now())
+                .bind(id)
+                .execute(&self.pool)
+                .await?;
+            Ok(())
+        }
+
+        fn row_to_user(row: &sqlx::postgres::PgRow) -> User {
+            User {
+                id: row.get("id"),
+                email: row.get("email"),
+                username: row.get("username"),
+                password_hash: row.get("password_hash"),
+                display_name: row.get("display_name"),
+                avatar_url: row.get("avatar_url"),
+                bio: row.get("bio"),
+                role: row.get("role"),
+                is_email_verified: row.get("is_email_verified"),
+                is_active: row.get("is_active"),
+                last_login_at: row.get("last_login_at"),
+                created_at: row.get("created_at"),
+                updated_at: row.get("updated_at"),
+            }
+        }
+    }
+
+    pub struct CategoryRepository {
+        pool: PgPool,
+    }
+
+    impl CategoryRepository {
+        pub fn new(pool: PgPool) -> Self {
+            Self { pool }
+        }
+
+        pub async fn create(&self, category: &Category) -> Result<Category> {
+            let row = sqlx::query(
+                r#"
+                INSERT INTO categories (id, name, slug, description, icon, color, sort_order, is_active, created_at, updated_at)
+                VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+                RETURNING *
+                "#,
+            )
+            .bind(category.id)
+            .bind(&category.name)
+            .bind(&category.slug)
+            .bind(&category.description)
+            .bind(&category.icon)
+            .bind(&category.color)
+            .bind(category.sort_order)
+            .bind(category.is_active)
+            .bind(category.created_at)
+            .bind(category.updated_at)
+            .fetch_one(&self.pool)
+            .await?;
+            Ok(Self::row_to_category(&row))
+        }
+
+        pub async fn find_all(&self, include_inactive: bool) -> Result<Vec<Category>> {
+            let query = if include_inactive {
+                "SELECT * FROM categories ORDER BY sort_order, name"
+            } else {
+                "SELECT * FROM categories WHERE is_active = true ORDER BY sort_order, name"
+            };
+            let rows = sqlx::query(query).fetch_all(&self.pool).await?;
+            Ok(rows.iter().map(Self::row_to_category).collect())
+        }
+
+        pub async fn find_by_id(&self, id: Uuid) -> Result<Option<Category>> {
+            let row = sqlx::query("SELECT * FROM categories WHERE id = $1")
+                .bind(id)
+                .fetch_optional(&self.pool)
+                .await?;
+            Ok(row.map(|r| Self::row_to_category(&r)))
+        }
+
+        pub async fn find_by_slug(&self, slug: &str) -> Result<Option<Category>> {
+            let row = sqlx::query("SELECT * FROM categories WHERE slug = $1")
+                .bind(slug)
+                .fetch_optional(&self.pool)
+                .await?;
+            Ok(row.map(|r| Self::row_to_category(&r)))
+        }
+
+        pub async fn update(&self, id: Uuid, req: &crate::domain::models::UpdateCategoryRequest) -> Result<Category> {
+            let row = sqlx::query(
+                r#"
+                UPDATE categories 
+                SET name = COALESCE($1, name),
+                    description = COALESCE($2, description),
+                    icon = COALESCE($3, icon),
+                    color = COALESCE($4, color),
+                    sort_order = COALESCE($5, sort_order),
+                    is_active = COALESCE($6, is_active),
+                    updated_at = $7
+                WHERE id = $8
+                RETURNING *
+                "#,
+            )
+            .bind(&req.name)
+            .bind(&req.description)
+            .bind(&req.icon)
+            .bind(&req.color)
+            .bind(req.sort_order)
+            .bind(req.is_active)
+            .bind(Utc::now())
+            .bind(id)
+            .fetch_one(&self.pool)
+            .await?;
+            Ok(Self::row_to_category(&row))
+        }
+
+        pub async fn delete(&self, id: Uuid) -> Result<()> {
+            sqlx::query("DELETE FROM categories WHERE id = $1")
+                .bind(id)
+                .execute(&self.pool)
+                .await?;
+            Ok(())
+        }
+
+        pub async fn get_with_stats(&self) -> Result<Vec<CategoryWithStats>> {
+            let rows = sqlx::query(
+                r#"
+                SELECT 
+                    c.*,
+                    COUNT(DISTINCT t.id) as thread_count,
+                    COUNT(DISTINCT p.id) as post_count,
+                    (
+                        SELECT jsonb_build_object(
+                            'id', t2.id,
+                            'title', t2.title,
+                            'slug', t2.slug,
+                            'author_username', u.username,
+                            'reply_count', t2.reply_count,
+                            'last_activity_at', t2.last_activity_at
+                        )
+                        FROM threads t2
+                        JOIN users u ON t2.author_id = u.id
+                        WHERE t2.category_id = c.id
+                        ORDER BY t2.last_activity_at DESC
+                        LIMIT 1
+                    ) as last_thread
+                FROM categories c
+                LEFT JOIN threads t ON c.id = t.category_id
+                LEFT JOIN posts p ON t.id = p.thread_id
+                WHERE c.is_active = true
+                GROUP BY c.id
+                ORDER BY c.sort_order, c.name
+                "#,
+            )
+            .fetch_all(&self.pool)
+            .await?;
+            Ok(rows.iter().map(Self::row_to_category_with_stats).collect())
+        }
+
+        fn row_to_category(row: &sqlx::postgres::PgRow) -> Category {
+            Category {
+                id: row.get("id"),
+                name: row.get("name"),
+                slug: row.get("slug"),
+                description: row.get("description"),
+                icon: row.get("icon"),
+                color: row.get("color"),
+                sort_order: row.get("sort_order"),
+                is_active: row.get("is_active"),
+                created_at: row.get("created_at"),
+                updated_at: row.get("updated_at"),
+            }
+        }
+
+        fn row_to_category_with_stats(row: &sqlx::postgres::PgRow) -> CategoryWithStats {
+            let last_thread: Option<serde_json::Value> = row.get("last_thread");
+            CategoryWithStats {
+                id: row.get("id"),
+                name: row.get("name"),
+                slug: row.get("slug"),
+                description: row.get("description"),
+                icon: row.get("icon"),
+                color: row.get("color"),
+                sort_order: row.get("sort_order"),
+                is_active: row.get("is_active"),
+                thread_count: row.get("thread_count"),
+                post_count: row.get("post_count"),
+                last_thread: last_thread.and_then(|v| serde_json::from_value(v).ok()),
+            }
+        }
+    }
+
+    #[derive(Debug, Serialize)]
+    pub struct CategoryWithStats {
+        pub id: Uuid,
+        pub name: String,
+        pub slug: String,
+        pub description: Option<String>,
+        pub icon: Option<String>,
+        pub color: Option<String>,
+        pub sort_order: i32,
+        pub is_active: bool,
+        pub thread_count: i64,
+        pub post_count: i64,
+        pub last_thread: Option<ThreadSummary>,
+    }
+
+    #[derive(Debug, Serialize, Deserialize)]
+    pub struct ThreadSummary {
+        pub id: Uuid,
+        pub title: String,
+        pub slug: String,
+        pub author_username: String,
+        pub reply_count: i64,
+        pub last_activity_at: DateTime<Utc>,
+    }
+
+    pub struct ThreadRepository {
+        pool: PgPool,
+    }
+
+    impl ThreadRepository {
+        pub fn new(pool: PgPool) -> Self {
+            Self { pool }
+        }
+
+        pub async fn create(&self, thread: &Thread) -> Result<Thread> {
+            let row = sqlx::query(
+                r#"
+                INSERT INTO threads (id, category_id, author_id, title, slug, content, is_pinned, is_locked, view_count, reply_count, last_activity_at, created_at, updated_at)
+                VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
+                RETURNING *
+                "#,
+            )
+            .bind(thread.id)
+            .bind(thread.category_id)
+            .bind(thread.author_id)
+            .bind(&thread.title)
+            .bind(&thread.slug)
+            .bind(&thread.content)
+            .bind(thread.is_pinned)
+            .bind(thread.is_locked)
+            .bind(thread.view_count)
+            .bind(thread.reply_count)
+            .bind(thread.last_activity_at)
+            .bind(thread.created_at)
+            .bind(thread.updated_at)
+            .fetch_one(&self.pool)
+            .await?;
+            Ok(Self::row_to_thread(&row))
+        }
+
+        pub async fn find_by_id(&self, id: Uuid) -> Result<Option<ThreadWithDetails>> {
+            let row = sqlx::query(
+                r#"
+                SELECT 
+                    t.*,
+                    c.name as category_name,
+                    c.slug as category_slug,
+                    u.username as author_username,
+                    u.display_name as author_display_name,
+                    u.avatar_url as author_avatar_url
+                FROM threads t
+                JOIN categories c ON t.category_id = c.id
+                JOIN users u ON t.author_id = u.id
+                WHERE t.id = $1
+                "#,
+            )
+            .bind(id)
+            .fetch_optional(&self.pool)
+            .await?;
+            Ok(row.map(|r| Self::row_to_thread_with_details(&r)))
+        }
+
+        pub async fn find_by_slug(&self, category_slug: &str, thread_slug: &str) -> Result<Option<ThreadWithDetails>> {
+            let row = sqlx::query(
+                r#"
+                SELECT 
+                    t.*,
+                    c.name as category_name,
+                    c.slug as category_slug,
+                    u.username as author_username,
+                    u.display_name as author_display_name,
+                    u.avatar_url as author_avatar_url
+                FROM threads t
+                JOIN categories c ON t.category_id = c.id
+                JOIN users u ON t.author_id = u.id
+                WHERE c.slug = $1 AND t.slug = $2
+                "#,
+            )
+            .bind(category_slug)
+            .bind(thread_slug)
+            .fetch_optional(&self.pool)
+            .await?;
+            Ok(row.map(|r| Self::row_to_thread_with_details(&r)))
+        }
+
+        pub async fn list(
+            &self,
+            category_id: Option<Uuid>,
+            pagination: &PaginationParams,
+            sort: Option<&str>,
+        ) -> Result<PaginatedResponse<ThreadWithDetails>> {
+            let page = pagination.page();
+            let per_page = pagination.per_page();
+            let offset = pagination.offset();
+            let limit = pagination.limit();
+
+            let where_clause = if let Some(cat_id) = category_id {
+                format!("WHERE t.category_id = '{}'", cat_id)
+            } else {
+                "".to_string()
+            };
+
+            let order_by = match sort {
+                Some("newest") => "t.last_activity_at DESC",
+                Some("oldest") => "t.created_at ASC",
+                Some("most_replies") => "t.reply_count DESC",
+                Some("most_views") => "t.view_count DESC",
+                _ => "t.is_pinned DESC, t.last_activity_at DESC",
+            };
+
+            let count_query = format!("SELECT COUNT(*) FROM threads t {}", where_clause);
+            let total: i64 = sqlx::query_scalar(&count_query)
+                .fetch_one(&self.pool)
+                .await?;
+
+            let query = format!(
+                r#"
+                SELECT 
+                    t.*,
+                    c.name as category_name,
+                    c.slug as category_slug,
+                    u.username as author_username,
+                    u.display_name as author_display_name,
+                    u.avatar_url as author_avatar_url
+                FROM threads t
+                JOIN categories c ON t.category_id = c.id
+                JOIN users u ON t.author_id = u.id
+                {}
+                ORDER BY {}
+                LIMIT $1 OFFSET $2
+                "#,
+                where_clause, order_by
+            );
+
+            let rows = sqlx::query(&query)
+                .bind(limit)
+                .bind(offset)
+                .fetch_all(&self.pool)
+                .await?;
+
+            let data = rows.iter().map(Self::row_to_thread_with_details).collect();
+            Ok(PaginatedResponse::new(data, total, page, per_page))
+        }
+
+        pub async fn increment_view_count(&self, id: Uuid) -> Result<()> {
+            sqlx::query("UPDATE threads SET view_count = view_count + 1 WHERE id = $1")
+                .bind(id)
+                .execute(&self.pool)
+                .await?;
+            Ok(())
+        }
+
+        pub async fn update(&self, id: Uuid, req: &UpdateThreadRequest) -> Result<Thread> {
+            let row = sqlx::query(
+                r#"
+                UPDATE threads 
+                SET title = COALESCE($1, title),
+                    content = COALESCE($2, content),
+                    is_pinned = COALESCE($3, is_pinned),
+                    is_locked = COALESCE($4, is_locked),
+                    updated_at = $5
+                WHERE id = $6
+                RETURNING *
+                "#,
+            )
+            .bind(&req.title)
+            .bind(&req.content)
+            .bind(req.is_pinned)
+            .bind(req.is_locked)
+            .bind(Utc::now())
+            .bind(id)
+            .fetch_one(&self.pool)
+            .await?;
+            Ok(Self::row_to_thread(&row))
+        }
+
+        pub async fn delete(&self, id: Uuid) -> Result<()> {
+            sqlx::query("DELETE FROM threads WHERE id = $1")
+                .bind(id)
+                .execute(&self.pool)
+                .await?;
+            Ok(())
+        }
+
+        fn row_to_thread(row: &sqlx::postgres::PgRow) -> Thread {
+            Thread {
+                id: row.get("id"),
+                category_id: row.get("category_id"),
+                author_id: row.get("author_id"),
+                title: row.get("title"),
+                slug: row.get("slug"),
+                content: row.get("content"),
+                is_pinned: row.get("is_pinned"),
+                is_locked: row.get("is_locked"),
+                view_count: row.get("view_count"),
+                reply_count: row.get("reply_count"),
+                last_activity_at: row.get("last_activity_at"),
+                created_at: row.get("created_at"),
+                updated_at: row.get("updated_at"),
+            }
+        }
+
+        fn row_to_thread_with_details(row: &sqlx::postgres::PgRow) -> ThreadWithDetails {
+            ThreadWithDetails {
+                thread: Self::row_to_thread(row),
+                category_name: row.get("category_name"),
+                category_slug: row.get("category_slug"),
+                author_username: row.get("author_username"),
+                author_display_name: row.get("author_display_name"),
+                author_avatar_url: row.get("author_avatar_url"),
+            }
+        }
+    }
+
+    pub struct PostRepository {
+        pool: PgPool,
+    }
+
+    impl PostRepository {
+        pub fn new(pool: PgPool) -> Self {
+            Self { pool }
+        }
+
+        pub async fn create(&self, post: &Post) -> Result<Post> {
+            let mut tx = self.pool.begin().await?;
+
+            let row = sqlx::query(
+                r#"
+                INSERT INTO posts (id, thread_id, author_id, content, is_solution, created_at, updated_at)
+                VALUES ($1, $2, $3, $4, $5, $6, $7)
+                RETURNING *
+                "#,
+            )
+            .bind(post.id)
+            .bind(post.thread_id)
+            .bind(post.author_id)
+            .bind(&post.content)
+            .bind(post.is_solution)
+            .bind(post.created_at)
+            .bind(post.updated_at)
+            .fetch_one(&mut *tx)
+            .await?;
+
+            sqlx::query(
+                "UPDATE threads SET reply_count = reply_count + 1, last_activity_at = $1 WHERE id = $2"
+            )
+            .bind(Utc::now())
+            .bind(post.thread_id)
+            .execute(&mut *tx)
+            .await?;
+
+            tx.commit().await?;
+            Ok(Self::row_to_post(&row))
+        }
+
+        pub async fn find_by_id(&self, id: Uuid) -> Result<Option<PostWithAuthor>> {
+            let row = sqlx::query(
+                r#"
+                SELECT 
+                    p.*,
+                    u.username as author_username,
+                    u.display_name as author_display_name,
+                    u.avatar_url as author_avatar_url,
+                    u.role as author_role
+                FROM posts p
+                JOIN users u ON p.author_id = u.id
+                WHERE p.id = $1
+                "#,
+            )
+            .bind(id)
+            .fetch_optional(&self.pool)
+            .await?;
+            Ok(row.map(|r| Self::row_to_post_with_author(&r)))
+        }
+
+        pub async fn list_by_thread(
+            &self,
+            thread_id: Uuid,
+            pagination: &PaginationParams,
+        ) -> Result<PaginatedResponse<PostWithAuthor>> {
+            let page = pagination.page();
+            let per_page = pagination.per_page();
+            let offset = pagination.offset();
+            let limit = pagination.limit();
+
+            let total: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM posts WHERE thread_id = $1")
+                .bind(thread_id)
+                .fetch_one(&self.pool)
+                .await?;
+
+            let rows = sqlx::query(
+                r#"
+                SELECT 
+                    p.*,
+                    u.username as author_username,
+                    u.display_name as author_display_name,
+                    u.avatar_url as author_avatar_url,
+                    u.role as author_role
+                FROM posts p
+                JOIN users u ON p.author_id = u.id
+                WHERE p.thread_id = $1
+                ORDER BY p.created_at ASC
+                LIMIT $2 OFFSET $3
+                "#,
+            )
+            .bind(thread_id)
+            .bind(limit)
+            .bind(offset)
+            .fetch_all(&self.pool)
+            .await?;
+
+            let data = rows.iter().map(Self::row_to_post_with_author).collect();
+            Ok(PaginatedResponse::new(data, total, page, per_page))
+        }
+
+        pub async fn update(&self, id: Uuid, content: &str) -> Result<Post> {
+            let row = sqlx::query(
+                "UPDATE posts SET content = $1, updated_at = $2 WHERE id = $3 RETURNING *"
+            )
+            .bind(content)
+            .bind(Utc::now())
+            .bind(id)
+            .fetch_one(&self.pool)
+            .await?;
+            Ok(Self::row_to_post(&row))
+        }
+
+        pub async fn mark_solution(&self, id: Uuid, thread_id: Uuid, is_solution: bool) -> Result<()> {
+            let mut tx = self.pool.begin().await?;
+
+            sqlx::query("UPDATE posts SET is_solution = false WHERE thread_id = $1")
+                .bind(thread_id)
+                .execute(&mut *tx)
+                .await?;
+
+            sqlx::query("UPDATE posts SET is_solution = $1, updated_at = $2 WHERE id = $3")
+                .bind(is_solution)
+                .bind(Utc::now())
+                .bind(id)
+                .execute(&mut *tx)
+                .await?;
+
+            tx.commit().await?;
+            Ok(())
+        }
+
+        pub async fn delete(&self, id: Uuid, thread_id: Uuid) -> Result<()> {
+            let mut tx = self.pool.begin().await?;
+
+            sqlx::query("DELETE FROM posts WHERE id = $1")
+                .bind(id)
+                .execute(&mut *tx)
+                .await?;
+
+            sqlx::query("UPDATE threads SET reply_count = reply_count - 1 WHERE id = $1")
+                .bind(thread_id)
+                .execute(&mut *tx)
+                .await?;
+
+            tx.commit().await?;
+            Ok(())
+        }
+
+        fn row_to_post(row: &sqlx::postgres::PgRow) -> Post {
+            Post {
+                id: row.get("id"),
+                thread_id: row.get("thread_id"),
+                author_id: row.get("author_id"),
+                content: row.get("content"),
+                is_solution: row.get("is_solution"),
+                created_at: row.get("created_at"),
+                updated_at: row.get("updated_at"),
+            }
+        }
+
+        fn row_to_post_with_author(row: &sqlx::postgres::PgRow) -> PostWithAuthor {
+            PostWithAuthor {
+                post: Self::row_to_post(row),
+                author_username: row.get("author_username"),
+                author_display_name: row.get("author_display_name"),
+                author_avatar_url: row.get("author_avatar_url"),
+                author_role: row.get("author_role"),
+            }
+        }
+    }
+}
