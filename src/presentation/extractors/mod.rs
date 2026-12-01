@@ -133,16 +133,24 @@ where
             .get::<AuthUser>()
             .ok_or((StatusCode::UNAUTHORIZED, "Authentication required"))?;
 
-        if !auth_user.0.role.is_any_of(&RequireRole::new()) {
+        if !auth_user.0.role.is_any_of(&Self::default_roles()) {
             return Err((StatusCode::FORBIDDEN, "Insufficient permissions"));
         }
 
-        Ok(RequireRole(vec![]))
+        Ok(RequireRole(Self::default_roles()))
     }
 }
 
 impl RequireRole {
-    pub fn new() -> Vec<UserRole> {
+    pub fn moderator() -> Vec<UserRole> {
+        vec![UserRole::Admin, UserRole::Moderator]
+    }
+
+    pub fn admin() -> Vec<UserRole> {
+        vec![UserRole::Admin]
+    }
+
+    fn default_roles() -> Vec<UserRole> {
         vec![UserRole::Admin, UserRole::Moderator]
     }
 }
@@ -150,5 +158,13 @@ impl RequireRole {
 impl UserRole {
     pub fn is_any_of(&self, roles: &[UserRole]) -> bool {
         roles.contains(self)
+    }
+
+    pub fn is_moderator_or_admin(&self) -> bool {
+        matches!(self, UserRole::Moderator | UserRole::Admin)
+    }
+
+    pub fn is_admin(&self) -> bool {
+        matches!(self, UserRole::Admin)
     }
 }
