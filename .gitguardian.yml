@@ -4,3 +4,4 @@
 paths-ignore:
   - ".env.example"
   - "*.example"
+  - "docker-compose.yml"
