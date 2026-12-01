@@ -1,0 +1,121 @@
+use crate::application::handlers::*;
+use crate::presentation::middleware::apply_layers;
+use axum::{
+    routing::{delete, get, post, put},
+    Router,
+};
+use std::sync::Arc;
+use utoipa::OpenApi;
+use utoipa_swagger_ui::SwaggerUi;
+
+#[derive(OpenApi)]
+#[openapi(
+    paths(
+        register, login, refresh_token, me, update_profile, change_password,
+        list_categories, create_category, get_category, update_category, delete_category,
+        list_threads, create_thread, get_thread, get_thread_by_slug, update_thread, delete_thread,
+        list_posts, create_post, update_post, mark_solution, unmark_solution, delete_post
+    ),
+    components(
+        schemas(
+            crate::domain::models::RegisterRequest,
+            crate::domain::models::LoginRequest,
+            crate::domain::models::RefreshTokenRequest,
+            crate::domain::models::AuthResponse,
+            crate::domain::models::UserProfile,
+            crate::domain::models::CreateCategoryRequest,
+            crate::domain::models::UpdateCategoryRequest,
+            crate::domain::models::Category,
+            crate::domain::models::CategoryResponse,
+            crate::domain::models::CreateThreadRequest,
+            crate::domain::models::UpdateThreadRequest,
+            crate::domain::models::ThreadWithDetails,
+            crate::domain::models::Thread,
+            crate::domain::models::CreatePostRequest,
+            crate::domain::models::UpdatePostRequest,
+            crate::domain::models::PostWithAuthor,
+            crate::domain::models::Post,
+            crate::domain::models::PaginatedResponse<crate::domain::models::ThreadWithDetails>,
+            crate::domain::models::PaginatedResponse<crate::domain::models::PostWithAuthor>,
+            crate::domain::models::ErrorResponse,
+            crate::domain::models::MessageResponse,
+            crate::domain::models::UserRole,
+            crate::application::handlers::UpdateProfileRequest,
+            crate::application::handlers::ChangePasswordRequest,
+        )
+    ),
+    tags(
+        (name = "auth", description = "Authentication endpoints"),
+        (name = "categories", description = "Forum category management"),
+        (name = "threads", description = "Thread/discussion management"),
+        (name = "posts", description = "Post/reply management")
+    ),
+    info(
+        title = "Vasak Forum API",
+        version = "0.1.0",
+        description = "REST API for VasakOS Forum"
+    ),
+    servers(
+        (url = "http://localhost:3000", description = "Development server"),
+    ),
+    security(
+        ("bearer_auth" = [])
+    )
+)]
+pub struct ApiDoc;
+
+pub fn create_router(
+    user_service: Arc<crate::application::services::UserService>,
+    category_service: Arc<crate::application::services::CategoryService>,
+    thread_service: Arc<crate::application::services::ThreadService>,
+    post_service: Arc<crate::application::services::PostService>,
+) -> Router {
+    let auth_routes = Router::new()
+        .route("/register", post(register))
+        .route("/login", post(login))
+        .route("/refresh", post(refresh_token))
+        .route("/me", get(me))
+        .route("/me", put(update_profile))
+        .route("/password", put(change_password));
+
+    let category_routes = Router::new()
+        .route("/", get(list_categories))
+        .route("/", post(create_category))
+        .route("/{id}", get(get_category))
+        .route("/{id}", put(update_category))
+        .route("/{id}", delete(delete_category));
+
+    let thread_routes = Router::new()
+        .route("/", get(list_threads))
+        .route("/", post(create_thread))
+        .route("/{id}", get(get_thread))
+        .route("/{id}", put(update_thread))
+        .route("/{id}", delete(delete_thread))
+        .route("/by-slug/{category_slug}/{thread_slug}", get(get_thread_by_slug))
+        .route("/{thread_id}/posts", get(list_posts))
+        .route("/{thread_id}/posts", post(create_post));
+
+    let post_routes = Router::new()
+        .route("/{id}", put(update_post))
+        .route("/{id}", delete(delete_post))
+        .route("/{id}/solution", post(mark_solution))
+        .route("/{id}/solution", delete(unmark_solution));
+
+    let api_routes = Router::new()
+        .nest("/auth", auth_routes)
+        .nest("/categories", category_routes)
+        .nest("/threads", thread_routes)
+        .nest("/posts", post_routes);
+
+    let app_state = crate::application::handlers::AppState {
+        user_service,
+        category_service,
+        thread_service,
+        post_service,
+    };
+
+    Router::new()
+        .nest("/api", api_routes)
+        .merge(SwaggerUi::new("/swagger-ui").url("/api-docs/openapi.json", ApiDoc::openapi()))
+        .with_state(app_state)
+}

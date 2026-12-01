@@ -1,0 +1,417 @@
+use crate::domain::models::*;
+use crate::infrastructure::auth::AuthService;
+use crate::infrastructure::database::repositories::{CategoryRepository, PostRepository, ThreadRepository, UserRepository};
+use anyhow::{anyhow, Result};
+use chrono::Utc;
+use sqlx::PgPool;
+use std::sync::Arc;
+use uuid::Uuid;
+
+pub struct UserService {
+    user_repo: UserRepository,
+    auth: Arc<AuthService>,
+}
+
+impl UserService {
+    pub fn new(pool: PgPool, auth: Arc<AuthService>) -> Self {
+        Self {
+            user_repo: UserRepository::new(pool),
+            auth,
+        }
+    }
+
+    pub async fn register(&self, req: RegisterRequest) -> Result<AuthResponse> {
+        // Check if email or username already exists
+        if self.user_repo.find_by_email(&req.email).await?.is_some() {
+            return Err(anyhow!("Email already registered"));
+        }
+        if self.user_repo.find_by_username(&req.username).await?.is_some() {
+            return Err(anyhow!("Username already taken"));
+        }
+
+        let password_hash = self.auth.hash_password(&req.password)?;
+        let now = Utc::now();
+        let user = User {
+            id: Uuid::new_v4(),
+            email: req.email,
+            username: req.username,
+            password_hash,
+            display_name: req.display_name,
+            avatar_url: None,
+            bio: None,
+            role: UserRole::User,
+            is_email_verified: false, // In production, send verification email
+            is_active: true,
+            last_login_at: None,
+            created_at: now,
+            updated_at: now,
+        };
+
+        let user = self.user_repo.create(&user).await?;
+        let (access_token, refresh_token) = self.auth.generate_token_pair(&user)?;
+
+        Ok(AuthResponse {
+            access_token,
+            refresh_token,
+            token_type: "Bearer".to_string(),
+            expires_in: self.auth.config.access_token_ttl_minutes * 60,
+            user: user.into(),
+        })
+    }
+
+    pub async fn login(&self, req: LoginRequest) -> Result<AuthResponse> {
+        let user = self.user_repo
+            .find_by_email_or_username(&req.email)
+            .await?
+            .ok_or_else(|| anyhow!("Invalid credentials"))?;
+
+        if !user.is_active {
+            return Err(anyhow!("Account is deactivated"));
+        }
+
+        if !self.auth.verify_password(&req.password, &user.password_hash)? {
+            return Err(anyhow!("Invalid credentials"));
+        }
+
+        self.user_repo.update_last_login(user.id).await?;
+
+        let (access_token, refresh_token) = self.auth.generate_token_pair(&user)?;
+
+        Ok(AuthResponse {
+            access_token,
+            refresh_token,
+            token_type: "Bearer".to_string(),
+            expires_in: self.auth.config.access_token_ttl_minutes * 60,
+            user: user.into(),
+        })
+    }
+
+    pub async fn refresh_token(&self, refresh_token: &str) -> Result<AuthResponse> {
+        let claims = self.auth.validate_refresh_token(refresh_token)?;
+        let user_id = Uuid::parse_str(&claims.sub)?;
+        let user = self.user_repo.find_by_id(user_id).await?
+            .ok_or_else(|| anyhow!("User not found"))?;
+
+        if !user.is_active {
+            return Err(anyhow!("Account is deactivated"));
+        }
+
+        let (access_token, new_refresh_token) = self.auth.generate_token_pair(&user)?;
+
+        Ok(AuthResponse {
+            access_token,
+            refresh_token: new_refresh_token,
+            token_type: "Bearer".to_string(),
+            expires_in: self.auth.config.access_token_ttl_minutes * 60,
+            user: user.into(),
+        })
+    }
+
+    pub async fn get_profile(&self, user_id: Uuid) -> Result<UserProfile> {
+        let user = self.user_repo.find_by_id(user_id).await?
+            .ok_or_else(|| anyhow!("User not found"))?;
+        Ok(user.into())
+    }
+
+    pub async fn update_profile(&self, user_id: Uuid, display_name: Option<String>, bio: Option<String>, avatar_url: Option<String>) -> Result<UserProfile> {
+        let user = self.user_repo.update_profile(user_id, display_name, bio, avatar_url).await?;
+        Ok(user.into())
+    }
+
+    pub async fn change_password(&self, user_id: Uuid, current_password: &str, new_password: &str) -> Result<()> {
+        let user = self.user_repo.find_by_id(user_id).await?
+            .ok_or_else(|| anyhow!("User not found"))?;
+
+        if !self.auth.verify_password(current_password, &user.password_hash)? {
+            return Err(anyhow!("Current password is incorrect"));
+        }
+
+        let new_hash = self.auth.hash_password(new_password)?;
+        self.user_repo.update_password(user_id, &new_hash).await?;
+        Ok(())
+    }
+}
+
+pub struct CategoryService {
+    category_repo: CategoryRepository,
+}
+
+impl CategoryService {
+    pub fn new(pool: PgPool) -> Self {
+        Self {
+            category_repo: CategoryRepository::new(pool),
+        }
+    }
+
+    pub async fn create(&self, req: CreateCategoryRequest, _actor_id: Uuid, actor_role: UserRole) -> Result<Category> {
+        if !matches!(actor_role, UserRole::Admin | UserRole::Moderator) {
+            return Err(anyhow!("Insufficient permissions"));
+        }
+
+        if self.category_repo.find_by_slug(&req.slug).await?.is_some() {
+            return Err(anyhow!("Slug already exists"));
+        }
+
+        let now = Utc::now();
+        let category = Category {
+            id: Uuid::new_v4(),
+            name: req.name,
+            slug: req.slug,
+            description: req.description,
+            icon: req.icon,
+            color: req.color,
+            sort_order: req.sort_order.unwrap_or(0),
+            is_active: true,
+            created_at: now,
+            updated_at: now,
+        };
+
+        self.category_repo.create(&category).await
+    }
+
+    pub async fn list(&self, include_inactive: bool) -> Result<Vec<Category>> {
+        self.category_repo.find_all(include_inactive).await
+    }
+
+    pub async fn list_with_stats(&self) -> Result<Vec<crate::infrastructure::database::repositories::CategoryWithStats>> {
+        self.category_repo.get_with_stats().await
+    }
+
+    pub async fn get(&self, id: Uuid) -> Result<Option<Category>> {
+        self.category_repo.find_by_id(id).await
+    }
+
+    pub async fn get_by_slug(&self, slug: &str) -> Result<Option<Category>> {
+        self.category_repo.find_by_slug(slug).await
+    }
+
+    pub async fn update(&self, id: Uuid, req: UpdateCategoryRequest, _actor_id: Uuid, actor_role: UserRole) -> Result<Category> {
+        if !matches!(actor_role, UserRole::Admin | UserRole::Moderator) {
+            return Err(anyhow!("Insufficient permissions"));
+        }
+        self.category_repo.update(id, &req).await
+    }
+
+    pub async fn delete(&self, id: Uuid, _actor_id: Uuid, actor_role: UserRole) -> Result<()> {
+        if !matches!(actor_role, UserRole::Admin) {
+            return Err(anyhow!("Insufficient permissions"));
+        }
+        self.category_repo.delete(id).await
+    }
+}
+
+pub struct ThreadService {
+    thread_repo: ThreadRepository,
+    category_repo: CategoryRepository,
+}
+
+impl ThreadService {
+    pub fn new(pool: PgPool) -> Self {
+        Self {
+            thread_repo: ThreadRepository::new(pool.clone()),
+            category_repo: CategoryRepository::new(pool),
+        }
+    }
+
+    pub async fn create(&self, req: CreateThreadRequest, author_id: Uuid) -> Result<ThreadWithDetails> {
+        // Verify category exists and is active
+        let category = self.category_repo.find_by_id(req.category_id).await?
+            .ok_or_else(|| anyhow!("Category not found"))?;
+
+        if !category.is_active {
+            return Err(anyhow!("Category is not active"));
+        }
+
+        let slug = Self::generate_slug(&req.title);
+        let now = Utc::now();
+        let thread = Thread {
+            id: Uuid::new_v4(),
+            category_id: req.category_id,
+            author_id,
+            title: req.title,
+            slug,
+            content: req.content,
+            is_pinned: false,
+            is_locked: false,
+            view_count: 0,
+            reply_count: 0,
+            last_activity_at: now,
+            created_at: now,
+            updated_at: now,
+        };
+
+        let created = self.thread_repo.create(&thread).await?;
+        self.thread_repo.find_by_id(created.id).await?.ok_or_else(|| anyhow!("Failed to fetch created thread"))
+    }
+
+    pub async fn get(&self, id: Uuid, increment_view: bool) -> Result<Option<ThreadWithDetails>> {
+        let thread = self.thread_repo.find_by_id(id).await?;
+        if thread.is_some() && increment_view {
+            self.thread_repo.increment_view_count(id).await?;
+        }
+        Ok(thread)
+    }
+
+    pub async fn get_by_slug(&self, category_slug: &str, thread_slug: &str, increment_view: bool) -> Result<Option<ThreadWithDetails>> {
+        let thread = self.thread_repo.find_by_slug(category_slug, thread_slug).await?;
+        if let Some(ref t) = thread {
+            if increment_view {
+                self.thread_repo.increment_view_count(t.thread.id).await?;
+            }
+        }
+        Ok(thread)
+    }
+
+    pub async fn list(
+        &self,
+        category_id: Option<Uuid>,
+        pagination: &PaginationParams,
+        sort: Option<&str>,
+    ) -> Result<PaginatedResponse<ThreadWithDetails>> {
+        self.thread_repo.list(category_id, pagination, sort).await
+    }
+
+    pub async fn update(&self, id: Uuid, req: UpdateThreadRequest, actor_id: Uuid, actor_role: UserRole) -> Result<ThreadWithDetails> {
+        let thread = self.thread_repo.find_by_id(id).await?
+            .ok_or_else(|| anyhow!("Thread not found"))?;
+
+        // Check permissions: author or moderator/admin
+        if thread.thread.author_id != actor_id && !matches!(actor_role, UserRole::Admin | UserRole::Moderator) {
+            return Err(anyhow!("Insufficient permissions"));
+        }
+
+        // Only moderators/admins can pin/lock
+        if req.is_pinned.is_some() || req.is_locked.is_some() {
+            if !matches!(actor_role, UserRole::Admin | UserRole::Moderator) {
+                return Err(anyhow!("Insufficient permissions"));
+            }
+        }
+
+        self.thread_repo.update(id, &req).await?;
+        self.thread_repo.find_by_id(id).await?.ok_or_else(|| anyhow!("Failed to fetch updated thread"))
+    }
+
+    pub async fn delete(&self, id: Uuid, actor_id: Uuid, actor_role: UserRole) -> Result<()> {
+        let thread = self.thread_repo.find_by_id(id).await?
+            .ok_or_else(|| anyhow!("Thread not found"))?;
+
+        if thread.thread.author_id != actor_id && !matches!(actor_role, UserRole::Admin | UserRole::Moderator) {
+            return Err(anyhow!("Insufficient permissions"));
+        }
+
+        self.thread_repo.delete(id).await
+    }
+
+    fn generate_slug(title: &str) -> String {
+        let base = title
+            .to_lowercase()
+            .chars()
+            .map(|c| if c.is_alphanumeric() { c } else { '-' })
+            .collect::<String>()
+            .split('-')
+            .filter(|s| !s.is_empty())
+            .collect::<Vec<_>>()
+            .join("-");
+
+        let suffix = Uuid::new_v4().to_string()[..8].to_string();
+        format!("{}-{}", base, suffix)
+    }
+}
+
+pub struct PostService {
+    post_repo: PostRepository,
+    thread_repo: ThreadRepository,
+}
+
+impl PostService {
+    pub fn new(pool: PgPool) -> Self {
+        Self {
+            post_repo: PostRepository::new(pool.clone()),
+            thread_repo: ThreadRepository::new(pool),
+        }
+    }
+
+    pub async fn create(&self, thread_id: Uuid, req: CreatePostRequest, author_id: Uuid) -> Result<PostWithAuthor> {
+        let thread = self.thread_repo.find_by_id(thread_id).await?
+            .ok_or_else(|| anyhow!("Thread not found"))?;
+
+        if thread.thread.is_locked {
+            return Err(anyhow!("Thread is locked"));
+        }
+
+        let now = Utc::now();
+        let post = Post {
+            id: Uuid::new_v4(),
+            thread_id,
+            author_id,
+            content: req.content,
+            is_solution: false,
+            created_at: now,
+            updated_at: now,
+        };
+
+        let created = self.post_repo.create(&post).await?;
+        self.post_repo.find_by_id(created.id).await?.ok_or_else(|| anyhow!("Failed to fetch created post"))
+    }
+
+    pub async fn list(&self, thread_id: Uuid, pagination: &PaginationParams) -> Result<PaginatedResponse<PostWithAuthor>> {
+        self.post_repo.list_by_thread(thread_id, pagination).await
+    }
+
+    pub async fn update(&self, id: Uuid, req: UpdatePostRequest, actor_id: Uuid, actor_role: UserRole) -> Result<PostWithAuthor> {
+        let post = self.post_repo.find_by_id(id).await?
+            .ok_or_else(|| anyhow!("Post not found"))?;
+
+        if post.post.author_id != actor_id && !matches!(actor_role, UserRole::Admin | UserRole::Moderator) {
+            return Err(anyhow!("Insufficient permissions"));
+        }
+
+        if let Some(content) = req.content {
+            self.post_repo.update(id, &content).await?;
+        }
+
+        self.post_repo.find_by_id(id).await?.ok_or_else(|| anyhow!("Failed to fetch updated post"))
+    }
+
+    pub async fn mark_solution(&self, id: Uuid, actor_id: Uuid, actor_role: UserRole) -> Result<PostWithAuthor> {
+        let post = self.post_repo.find_by_id(id).await?
+            .ok_or_else(|| anyhow!("Post not found"))?;
+
+        // Only thread author or moderator/admin can mark solution
+        let thread = self.thread_repo.find_by_id(post.post.thread_id).await?
+            .ok_or_else(|| anyhow!("Thread not found"))?;
+
+        if thread.thread.author_id != actor_id && !matches!(actor_role, UserRole::Admin | UserRole::Moderator) {
+            return Err(anyhow!("Insufficient permissions"));
+        }
+
+        self.post_repo.mark_solution(id, post.post.thread_id, true).await?;
+        self.post_repo.find_by_id(id).await?.ok_or_else(|| anyhow!("Failed to fetch updated post"))
+    }
+
+    pub async fn unmark_solution(&self, id: Uuid, actor_id: Uuid, actor_role: UserRole) -> Result<PostWithAuthor> {
+        let post = self.post_repo.find_by_id(id).await?
+            .ok_or_else(|| anyhow!("Post not found"))?;
+
+        let thread = self.thread_repo.find_by_id(post.post.thread_id).await?
+            .ok_or_else(|| anyhow!("Thread not found"))?;
+
+        if thread.thread.author_id != actor_id && !matches!(actor_role, UserRole::Admin | UserRole::Moderator) {
+            return Err(anyhow!("Insufficient permissions"));
+        }
+
+        self.post_repo.mark_solution(id, post.post.thread_id, false).await?;
+        self.post_repo.find_by_id(id).await?.ok_or_else(|| anyhow!("Failed to fetch updated post"))
+    }
+
+    pub async fn delete(&self, id: Uuid, actor_id: Uuid, actor_role: UserRole) -> Result<()> {
+        let post = self.post_repo.find_by_id(id).await?
+            .ok_or_else(|| anyhow!("Post not found"))?;
+
+        if post.post.author_id != actor_id && !matches!(actor_role, UserRole::Admin | UserRole::Moderator) {
+            return Err(anyhow!("Insufficient permissions"));
+        }
+
+        self.post_repo.delete(id, post.post.thread_id).await
+    }
+}

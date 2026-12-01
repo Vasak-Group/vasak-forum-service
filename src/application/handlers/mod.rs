@@ -1,0 +1,815 @@
+use crate::application::services::{CategoryService, PostService, ThreadService, UserService};
+use crate::domain::models::*;
+use crate::presentation::extractors::{AuthUser, OptionalAuthUser};
+use axum::{
+    body::Body,
+    extract::{Path, Query, State},
+    http::{HeaderValue, StatusCode},
+    response::{Json, Response},
+};
+use axum::http::header::CONTENT_TYPE;
+use serde::Serialize;
+use std::sync::Arc;
+use uuid::Uuid;
+use utoipa::OpenApi;
+use validator::Validate;
+
+#[derive(Clone)]
+pub struct AppState {
+    pub user_service: Arc<UserService>,
+    pub category_service: Arc<CategoryService>,
+    pub thread_service: Arc<ThreadService>,
+    pub post_service: Arc<PostService>,
+}
+
+fn json_response<T: Serialize>(status: StatusCode, value: T) -> Response {
+    let body = serde_json::to_vec(&value).unwrap();
+    Response::builder()
+        .status(status)
+        .header(CONTENT_TYPE, HeaderValue::from_static("application/json"))
+        .body(Body::from(body))
+        .unwrap()
+}
+
+fn status_response(status: StatusCode) -> Response {
+    Response::builder()
+        .status(status)
+        .body(Body::empty())
+        .unwrap()
+}
+
+// Auth handlers
+#[utoipa::path(
+    post,
+    path = "/api/auth/register",
+    request_body = RegisterRequest,
+    responses(
+        (status = 201, description = "User registered successfully", body = AuthResponse),
+        (status = 400, description = "Validation error", body = ErrorResponse),
+        (status = 409, description = "Email or username already exists", body = ErrorResponse)
+    ),
+    tag = "auth"
+)]
+pub async fn register(
+    State(state): State<AppState>,
+    Json(req): Json<RegisterRequest>,
+) -> Response {
+    if let Err(e) = req.validate() {
+        return axum::response::IntoResponse::into_response((StatusCode::BAD_REQUEST, Json(ErrorResponse {
+            error: "Validation failed".to_string(),
+            code: "VALIDATION_ERROR".to_string(),
+            details: Some(serde_json::to_value(e).unwrap()),
+        })));
+    }
+
+    match state.user_service.register(req).await {
+        Ok(response) => json_response(StatusCode::CREATED, response),
+        Err(e) => {
+            let msg = e.to_string();
+            let (status, code) = if msg.contains("already") {
+                (StatusCode::CONFLICT, "ALREADY_EXISTS")
+            } else {
+                (StatusCode::BAD_REQUEST, "REGISTRATION_FAILED")
+            };
+            axum::response::IntoResponse::into_response((status, Json(ErrorResponse { error: msg, code: code.to_string(), details: None })))
+        }
+    }
+}
+
+#[utoipa::path(
+    post,
+    path = "/api/auth/login",
+    request_body = LoginRequest,
+    responses(
+        (status = 200, description = "Login successful", body = AuthResponse),
+        (status = 400, description = "Validation error", body = ErrorResponse),
+        (status = 401, description = "Invalid credentials", body = ErrorResponse)
+    ),
+    tag = "auth"
+)]
+pub async fn login(
+    State(state): State<AppState>,
+    Json(req): Json<LoginRequest>,
+) -> Response {
+    if let Err(e) = req.validate() {
+        return axum::response::IntoResponse::into_response((StatusCode::BAD_REQUEST, Json(ErrorResponse {
+            error: "Validation failed".to_string(),
+            code: "VALIDATION_ERROR".to_string(),
+            details: Some(serde_json::to_value(e).unwrap()),
+        })));
+    }
+
+    match state.user_service.login(req).await {
+        Ok(response) => json_response(StatusCode::OK, response),
+        Err(e) => {
+            let msg = e.to_string();
+            let (status, code) = if msg.contains("Invalid credentials") || msg.contains("deactivated") {
+                (StatusCode::UNAUTHORIZED, "AUTH_FAILED")
+            } else {
+                (StatusCode::BAD_REQUEST, "LOGIN_FAILED")
+            };
+            axum::response::IntoResponse::into_response((status, Json(ErrorResponse { error: msg, code: code.to_string(), details: None })))
+        }
+    }
+}
+
+#[utoipa::path(
+    post,
+    path = "/api/auth/refresh",
+    request_body = RefreshTokenRequest,
+    responses(
+        (status = 200, description = "Token refreshed", body = AuthResponse),
+        (status = 401, description = "Invalid refresh token", body = ErrorResponse)
+    ),
+    tag = "auth"
+)]
+pub async fn refresh_token(
+    State(state): State<AppState>,
+    Json(req): Json<RefreshTokenRequest>,
+) -> Response {
+    match state.user_service.refresh_token(&req.refresh_token).await {
+        Ok(response) => json_response(StatusCode::OK, response),
+        Err(e) => axum::response::IntoResponse::into_response((StatusCode::UNAUTHORIZED, Json(ErrorResponse { error: e.to_string(), code: "INVALID_TOKEN".to_string(), details: None })))
+    }
+}
+
+#[utoipa::path(
+    get,
+    path = "/api/auth/me",
+    responses(
+        (status = 200, description = "Current user profile", body = UserProfile),
+        (status = 401, description = "Unauthorized", body = ErrorResponse)
+    ),
+    security(("bearer_auth" = [])),
+    tag = "auth"
+)]
+pub async fn me(AuthUser(user): AuthUser) -> Response {
+    json_response(StatusCode::OK, user)
+}
+
+#[utoipa::path(
+    put,
+    path = "/api/auth/me",
+    request_body = UpdateProfileRequest,
+    responses(
+        (status = 200, description = "Profile updated", body = UserProfile),
+        (status = 400, description = "Validation error", body = ErrorResponse),
+        (status = 401, description = "Unauthorized", body = ErrorResponse)
+    ),
+    security(("bearer_auth" = [])),
+    tag = "auth"
+)]
+pub async fn update_profile(
+    State(state): State<AppState>,
+    AuthUser(user): AuthUser,
+    Json(req): Json<UpdateProfileRequest>,
+) -> Response {
+    if let Err(e) = req.validate() {
+        return axum::response::IntoResponse::into_response((StatusCode::BAD_REQUEST, Json(ErrorResponse {
+            error: "Validation failed".to_string(),
+            code: "VALIDATION_ERROR".to_string(),
+            details: Some(serde_json::to_value(e).unwrap()),
+        })));
+    }
+
+    match state.user_service.update_profile(user.id, req.display_name, req.bio, req.avatar_url).await {
+        Ok(profile) => json_response(StatusCode::OK, profile),
+        Err(e) => axum::response::IntoResponse::into_response((
+            StatusCode::BAD_REQUEST,
+            Json(ErrorResponse { error: e.to_string(), code: "UPDATE_FAILED".to_string(), details: None }),
+        ))
+    }
+}
+
+#[utoipa::path(
+    put,
+    path = "/api/auth/password",
+    request_body = ChangePasswordRequest,
+    responses(
+        (status = 200, description = "Password changed", body = MessageResponse),
+        (status = 400, description = "Validation error", body = ErrorResponse),
+        (status = 401, description = "Unauthorized or wrong current password", body = ErrorResponse)
+    ),
+    security(("bearer_auth" = [])),
+    tag = "auth"
+)]
+pub async fn change_password(
+    State(state): State<AppState>,
+    AuthUser(user): AuthUser,
+    Json(req): Json<ChangePasswordRequest>,
+) -> Response {
+    if let Err(e) = req.validate() {
+        return axum::response::IntoResponse::into_response((StatusCode::BAD_REQUEST, Json(ErrorResponse {
+            error: "Validation failed".to_string(),
+            code: "VALIDATION_ERROR".to_string(),
+            details: Some(serde_json::to_value(e).unwrap()),
+        })));
+    }
+
+    match state.user_service.change_password(user.id, &req.current_password, &req.new_password).await {
+        Ok(_) => axum::response::IntoResponse::into_response((StatusCode::OK, Json(MessageResponse { message: "Password changed successfully".to_string() }))),
+        Err(e) => {
+            let msg = e.to_string();
+            let (status, code) = if msg.contains("incorrect") {
+                (StatusCode::UNAUTHORIZED, "WRONG_PASSWORD")
+            } else {
+                (StatusCode::BAD_REQUEST, "CHANGE_FAILED")
+            };
+            axum::response::IntoResponse::into_response((status, Json(ErrorResponse { error: msg, code: code.to_string(), details: None })))
+        }
+    }
+}
+
+// Category handlers
+#[utoipa::path(
+    get,
+    path = "/api/categories",
+    responses(
+        (status = 200, description = "List of categories", body = Vec<CategoryResponse>),
+    ),
+    tag = "categories"
+)]
+pub async fn list_categories(
+    State(state): State<AppState>,
+    Query(params): Query<CategoryListParams>,
+) -> Response {
+    if params.with_stats.unwrap_or(false) {
+        match state.category_service.list_with_stats().await {
+            Ok(categories) => json_response(StatusCode::OK, categories),
+            Err(e) => axum::response::IntoResponse::into_response((StatusCode::INTERNAL_SERVER_ERROR, Json(ErrorResponse { error: e.to_string(), code: "FETCH_FAILED".to_string(), details: None }))),
+        }
+    } else {
+        match state.category_service.list(params.include_inactive.unwrap_or(false)).await {
+            Ok(categories) => json_response(StatusCode::OK, categories),
+            Err(e) => axum::response::IntoResponse::into_response((StatusCode::INTERNAL_SERVER_ERROR, Json(ErrorResponse { error: e.to_string(), code: "FETCH_FAILED".to_string(), details: None }))),
+        }
+    }
+}
+
+#[utoipa::path(
+    post,
+    path = "/api/categories",
+    request_body = CreateCategoryRequest,
+    responses(
+        (status = 201, description = "Category created", body = Category),
+        (status = 400, description = "Validation error", body = ErrorResponse),
+        (status = 401, description = "Unauthorized", body = ErrorResponse),
+        (status = 403, description = "Forbidden", body = ErrorResponse),
+        (status = 409, description = "Slug exists", body = ErrorResponse)
+    ),
+    security(("bearer_auth" = [])),
+    tag = "categories"
+)]
+pub async fn create_category(
+    State(state): State<AppState>,
+    AuthUser(user): AuthUser,
+    Json(req): Json<CreateCategoryRequest>,
+) -> Response {
+    if let Err(e) = req.validate() {
+        return axum::response::IntoResponse::into_response((StatusCode::BAD_REQUEST, Json(ErrorResponse {
+            error: "Validation failed".to_string(),
+            code: "VALIDATION_ERROR".to_string(),
+            details: Some(serde_json::to_value(e).unwrap()),
+        })));
+    }
+
+    match state.category_service.create(req, user.id, user.role).await {
+        Ok(category) => json_response(StatusCode::CREATED, category),
+        Err(e) => {
+            let msg = e.to_string();
+            let (status, code) = if msg.contains("already exists") || msg.contains("Slug already") {
+                (StatusCode::CONFLICT, "SLUG_EXISTS")
+            } else if msg.contains("Insufficient") {
+                (StatusCode::FORBIDDEN, "FORBIDDEN")
+            } else {
+                (StatusCode::BAD_REQUEST, "CREATE_FAILED")
+            };
+            axum::response::IntoResponse::into_response((status, Json(ErrorResponse { error: msg, code: code.to_string(), details: None })))
+        }
+    }
+}
+
+#[utoipa::path(
+    get,
+    path = "/api/categories/{id}",
+    responses(
+        (status = 200, description = "Category found", body = Category),
+        (status = 404, description = "Not found", body = ErrorResponse)
+    ),
+    tag = "categories"
+)]
+pub async fn get_category(
+    State(state): State<AppState>,
+    Path(id): Path<Uuid>,
+) -> Response {
+    match state.category_service.get(id).await {
+        Ok(Some(category)) => json_response(StatusCode::OK, category),
+        Ok(None) => axum::response::IntoResponse::into_response((StatusCode::NOT_FOUND, Json(ErrorResponse { error: "Category not found".to_string(), code: "NOT_FOUND".to_string(), details: None }))),
+        Err(e) => axum::response::IntoResponse::into_response((StatusCode::INTERNAL_SERVER_ERROR, Json(ErrorResponse { error: e.to_string(), code: "FETCH_FAILED".to_string(), details: None }))),
+    }
+}
+
+#[utoipa::path(
+    put,
+    path = "/api/categories/{id}",
+    request_body = UpdateCategoryRequest,
+    responses(
+        (status = 200, description = "Category updated", body = Category),
+        (status = 400, description = "Validation error", body = ErrorResponse),
+        (status = 401, description = "Unauthorized", body = ErrorResponse),
+        (status = 403, description = "Forbidden", body = ErrorResponse),
+        (status = 404, description = "Not found", body = ErrorResponse)
+    ),
+    security(("bearer_auth" = [])),
+    tag = "categories"
+)]
+pub async fn update_category(
+    State(state): State<AppState>,
+    AuthUser(user): AuthUser,
+    Path(id): Path<Uuid>,
+    Json(req): Json<UpdateCategoryRequest>,
+) -> Response {
+    if let Err(e) = req.validate() {
+        return axum::response::IntoResponse::into_response((StatusCode::BAD_REQUEST, Json(ErrorResponse {
+            error: "Validation failed".to_string(),
+            code: "VALIDATION_ERROR".to_string(),
+            details: Some(serde_json::to_value(e).unwrap()),
+        })));
+    }
+
+    match state.category_service.update(id, req, user.id, user.role).await {
+        Ok(category) => json_response(StatusCode::OK, category),
+        Err(e) => {
+            let msg = e.to_string();
+            let (status, code) = if msg.contains("Insufficient") {
+                (StatusCode::FORBIDDEN, "FORBIDDEN")
+            } else if msg.contains("not found") {
+                (StatusCode::NOT_FOUND, "NOT_FOUND")
+            } else {
+                (StatusCode::BAD_REQUEST, "UPDATE_FAILED")
+            };
+            axum::response::IntoResponse::into_response((status, Json(ErrorResponse { error: msg, code: code.to_string(), details: None })))
+        }
+    }
+}
+
+#[utoipa::path(
+    delete,
+    path = "/api/categories/{id}",
+    responses(
+        (status = 204, description = "Category deleted"),
+        (status = 401, description = "Unauthorized", body = ErrorResponse),
+        (status = 403, description = "Forbidden", body = ErrorResponse),
+        (status = 404, description = "Not found", body = ErrorResponse)
+    ),
+    security(("bearer_auth" = [])),
+    tag = "categories"
+)]
+pub async fn delete_category(
+    State(state): State<AppState>,
+    AuthUser(user): AuthUser,
+    Path(id): Path<Uuid>,
+) -> Response {
+    match state.category_service.delete(id, user.id, user.role).await {
+        Ok(_) => status_response(StatusCode::NO_CONTENT),
+        Err(e) => {
+            let msg = e.to_string();
+            let (status, code) = if msg.contains("Insufficient") {
+                (StatusCode::FORBIDDEN, "FORBIDDEN")
+            } else if msg.contains("not found") {
+                (StatusCode::NOT_FOUND, "NOT_FOUND")
+            } else {
+                (StatusCode::INTERNAL_SERVER_ERROR, "DELETE_FAILED")
+            };
+            axum::response::IntoResponse::into_response((status, Json(ErrorResponse { error: msg, code: code.to_string(), details: None })))
+        }
+    }
+}
+
+// Thread handlers
+#[utoipa::path(
+    get,
+    path = "/api/threads",
+    params(
+        ("category_id" = Option<Uuid>, Query, description = "Filter by category"),
+        ("page" = Option<u32>, Query, description = "Page number"),
+        ("per_page" = Option<u32>, Query, description = "Items per page"),
+        ("sort" = Option<String>, Query, description = "Sort: newest, oldest, most_replies, most_views")
+    ),
+    responses(
+        (status = 200, description = "Paginated threads", body = PaginatedResponse<ThreadWithDetails>),
+    ),
+    tag = "threads"
+)]
+pub async fn list_threads(
+    State(state): State<AppState>,
+    Query(pagination): Query<PaginationParams>,
+    Query(params): Query<ThreadListParams>,
+) -> Response {
+    match state.thread_service.list(params.category_id, &pagination, params.sort.as_deref()).await {
+        Ok(response) => json_response(StatusCode::OK, response),
+        Err(e) => axum::response::IntoResponse::into_response((StatusCode::INTERNAL_SERVER_ERROR, Json(ErrorResponse { error: e.to_string(), code: "FETCH_FAILED".to_string(), details: None }))),
+    }
+}
+
+#[utoipa::path(
+    post,
+    path = "/api/threads",
+    request_body = CreateThreadRequest,
+    responses(
+        (status = 201, description = "Thread created", body = ThreadWithDetails),
+        (status = 400, description = "Validation error", body = ErrorResponse),
+        (status = 401, description = "Unauthorized", body = ErrorResponse),
+        (status = 404, description = "Category not found", body = ErrorResponse)
+    ),
+    security(("bearer_auth" = [])),
+    tag = "threads"
+)]
+pub async fn create_thread(
+    State(state): State<AppState>,
+    AuthUser(user): AuthUser,
+    Json(req): Json<CreateThreadRequest>,
+) -> Response {
+    if let Err(e) = req.validate() {
+        return axum::response::IntoResponse::into_response((StatusCode::BAD_REQUEST, Json(ErrorResponse {
+            error: "Validation failed".to_string(),
+            code: "VALIDATION_ERROR".to_string(),
+            details: Some(serde_json::to_value(e).unwrap()),
+        })));
+    }
+
+    match state.thread_service.create(req, user.id).await {
+        Ok(thread) => json_response(StatusCode::CREATED, thread),
+        Err(e) => {
+            let msg = e.to_string();
+            let (status, code) = if msg.contains("not found") || msg.contains("not active") {
+                (StatusCode::NOT_FOUND, "CATEGORY_NOT_FOUND")
+            } else {
+                (StatusCode::BAD_REQUEST, "CREATE_FAILED")
+            };
+            axum::response::IntoResponse::into_response((status, Json(ErrorResponse { error: msg, code: code.to_string(), details: None })))
+        }
+    }
+}
+
+#[utoipa::path(
+    get,
+    path = "/api/threads/{id}",
+    responses(
+        (status = 200, description = "Thread found", body = ThreadWithDetails),
+        (status = 404, description = "Not found", body = ErrorResponse)
+    ),
+    tag = "threads"
+)]
+pub async fn get_thread(
+    State(state): State<AppState>,
+    Path(id): Path<Uuid>,
+) -> Response {
+    match state.thread_service.get(id, true).await {
+        Ok(Some(thread)) => json_response(StatusCode::OK, thread),
+        Ok(None) => axum::response::IntoResponse::into_response((StatusCode::NOT_FOUND, Json(ErrorResponse { error: "Thread not found".to_string(), code: "NOT_FOUND".to_string(), details: None }))),
+        Err(e) => axum::response::IntoResponse::into_response((StatusCode::INTERNAL_SERVER_ERROR, Json(ErrorResponse { error: e.to_string(), code: "FETCH_FAILED".to_string(), details: None }))),
+    }
+}
+
+#[utoipa::path(
+    get,
+    path = "/api/threads/by-slug/{category_slug}/{thread_slug}",
+    responses(
+        (status = 200, description = "Thread found", body = ThreadWithDetails),
+        (status = 404, description = "Not found", body = ErrorResponse)
+    ),
+    tag = "threads"
+)]
+pub async fn get_thread_by_slug(
+    State(state): State<AppState>,
+    Path((category_slug, thread_slug)): Path<(String, String)>,
+) -> Response {
+    match state.thread_service.get_by_slug(&category_slug, &thread_slug, true).await {
+        Ok(Some(thread)) => json_response(StatusCode::OK, thread),
+        Ok(None) => axum::response::IntoResponse::into_response((StatusCode::NOT_FOUND, Json(ErrorResponse { error: "Thread not found".to_string(), code: "NOT_FOUND".to_string(), details: None }))),
+        Err(e) => axum::response::IntoResponse::into_response((StatusCode::INTERNAL_SERVER_ERROR, Json(ErrorResponse { error: e.to_string(), code: "FETCH_FAILED".to_string(), details: None }))),
+    }
+}
+
+#[utoipa::path(
+    put,
+    path = "/api/threads/{id}",
+    request_body = UpdateThreadRequest,
+    responses(
+        (status = 200, description = "Thread updated", body = ThreadWithDetails),
+        (status = 400, description = "Validation error", body = ErrorResponse),
+        (status = 401, description = "Unauthorized", body = ErrorResponse),
+        (status = 403, description = "Forbidden", body = ErrorResponse),
+        (status = 404, description = "Not found", body = ErrorResponse)
+    ),
+    security(("bearer_auth" = [])),
+    tag = "threads"
+)]
+pub async fn update_thread(
+    State(state): State<AppState>,
+    AuthUser(user): AuthUser,
+    Path(id): Path<Uuid>,
+    Json(req): Json<UpdateThreadRequest>,
+) -> Response {
+    if let Err(e) = req.validate() {
+        return axum::response::IntoResponse::into_response((StatusCode::BAD_REQUEST, Json(ErrorResponse {
+            error: "Validation failed".to_string(),
+            code: "VALIDATION_ERROR".to_string(),
+            details: Some(serde_json::to_value(e).unwrap()),
+        })));
+    }
+
+    match state.thread_service.update(id, req, user.id, user.role).await {
+        Ok(thread) => json_response(StatusCode::OK, thread),
+        Err(e) => {
+            let msg = e.to_string();
+            let (status, code) = if msg.contains("Insufficient") {
+                (StatusCode::FORBIDDEN, "FORBIDDEN")
+            } else if msg.contains("not found") {
+                (StatusCode::NOT_FOUND, "NOT_FOUND")
+            } else {
+                (StatusCode::BAD_REQUEST, "UPDATE_FAILED")
+            };
+            axum::response::IntoResponse::into_response((status, Json(ErrorResponse { error: msg, code: code.to_string(), details: None })))
+        }
+    }
+}
+
+#[utoipa::path(
+    delete,
+    path = "/api/threads/{id}",
+    responses(
+        (status = 204, description = "Thread deleted"),
+        (status = 401, description = "Unauthorized", body = ErrorResponse),
+        (status = 403, description = "Forbidden", body = ErrorResponse),
+        (status = 404, description = "Not found", body = ErrorResponse)
+    ),
+    security(("bearer_auth" = [])),
+    tag = "threads"
+)]
+pub async fn delete_thread(
+    State(state): State<AppState>,
+    AuthUser(user): AuthUser,
+    Path(id): Path<Uuid>,
+) -> Response {
+    match state.thread_service.delete(id, user.id, user.role).await {
+        Ok(_) => status_response(StatusCode::NO_CONTENT),
+        Err(e) => {
+            let msg = e.to_string();
+            let (status, code) = if msg.contains("Insufficient") {
+                (StatusCode::FORBIDDEN, "FORBIDDEN")
+            } else if msg.contains("not found") {
+                (StatusCode::NOT_FOUND, "NOT_FOUND")
+            } else {
+                (StatusCode::INTERNAL_SERVER_ERROR, "DELETE_FAILED")
+            };
+            axum::response::IntoResponse::into_response((status, Json(ErrorResponse { error: msg, code: code.to_string(), details: None })))
+        }
+    }
+}
+
+// Post handlers
+#[utoipa::path(
+    get,
+    path = "/api/threads/{thread_id}/posts",
+    params(
+        ("page" = Option<u32>, Query, description = "Page number"),
+        ("per_page" = Option<u32>, Query, description = "Items per page")
+    ),
+    responses(
+        (status = 200, description = "Paginated posts", body = PaginatedResponse<PostWithAuthor>),
+        (status = 404, description = "Thread not found", body = ErrorResponse)
+    ),
+    tag = "posts"
+)]
+pub async fn list_posts(
+    State(state): State<AppState>,
+    Path(thread_id): Path<Uuid>,
+    Query(pagination): Query<PaginationParams>,
+) -> Response {
+    match state.post_service.list(thread_id, &pagination).await {
+        Ok(response) => json_response(StatusCode::OK, response),
+        Err(e) => axum::response::IntoResponse::into_response((StatusCode::INTERNAL_SERVER_ERROR, Json(ErrorResponse { error: e.to_string(), code: "FETCH_FAILED".to_string(), details: None }))),
+    }
+}
+
+#[utoipa::path(
+    post,
+    path = "/api/threads/{thread_id}/posts",
+    request_body = CreatePostRequest,
+    responses(
+        (status = 201, description = "Post created", body = PostWithAuthor),
+        (status = 400, description = "Validation error", body = ErrorResponse),
+        (status = 401, description = "Unauthorized", body = ErrorResponse),
+        (status = 403, description = "Thread locked", body = ErrorResponse),
+        (status = 404, description = "Thread not found", body = ErrorResponse)
+    ),
+    security(("bearer_auth" = [])),
+    tag = "posts"
+)]
+pub async fn create_post(
+    State(state): State<AppState>,
+    AuthUser(user): AuthUser,
+    Path(thread_id): Path<Uuid>,
+    Json(req): Json<CreatePostRequest>,
+) -> Response {
+    if let Err(e) = req.validate() {
+        return axum::response::IntoResponse::into_response((StatusCode::BAD_REQUEST, Json(ErrorResponse {
+            error: "Validation failed".to_string(),
+            code: "VALIDATION_ERROR".to_string(),
+            details: Some(serde_json::to_value(e).unwrap()),
+        })));
+    }
+
+    match state.post_service.create(thread_id, req, user.id).await {
+        Ok(post) => json_response(StatusCode::CREATED, post),
+        Err(e) => {
+            let msg = e.to_string();
+            let (status, code) = if msg.contains("locked") {
+                (StatusCode::FORBIDDEN, "THREAD_LOCKED")
+            } else if msg.contains("not found") {
+                (StatusCode::NOT_FOUND, "THREAD_NOT_FOUND")
+            } else {
+                (StatusCode::BAD_REQUEST, "CREATE_FAILED")
+            };
+            axum::response::IntoResponse::into_response((status, Json(ErrorResponse { error: msg, code: code.to_string(), details: None })))
+        }
+    }
+}
+
+#[utoipa::path(
+    put,
+    path = "/api/posts/{id}",
+    request_body = UpdatePostRequest,
+    responses(
+        (status = 200, description = "Post updated", body = PostWithAuthor),
+        (status = 400, description = "Validation error", body = ErrorResponse),
+        (status = 401, description = "Unauthorized", body = ErrorResponse),
+        (status = 403, description = "Forbidden", body = ErrorResponse),
+        (status = 404, description = "Not found", body = ErrorResponse)
+    ),
+    security(("bearer_auth" = [])),
+    tag = "posts"
+)]
+pub async fn update_post(
+    State(state): State<AppState>,
+    AuthUser(user): AuthUser,
+    Path(id): Path<Uuid>,
+    Json(req): Json<UpdatePostRequest>,
+) -> Response {
+    if let Err(e) = req.validate() {
+        return axum::response::IntoResponse::into_response((StatusCode::BAD_REQUEST, Json(ErrorResponse {
+            error: "Validation failed".to_string(),
+            code: "VALIDATION_ERROR".to_string(),
+            details: Some(serde_json::to_value(e).unwrap()),
+        })));
+    }
+
+    match state.post_service.update(id, req, user.id, user.role).await {
+        Ok(post) => json_response(StatusCode::OK, post),
+        Err(e) => {
+            let msg = e.to_string();
+            let (status, code) = if msg.contains("Insufficient") {
+                (StatusCode::FORBIDDEN, "FORBIDDEN")
+            } else if msg.contains("not found") {
+                (StatusCode::NOT_FOUND, "NOT_FOUND")
+            } else {
+                (StatusCode::BAD_REQUEST, "UPDATE_FAILED")
+            };
+            axum::response::IntoResponse::into_response((status, Json(ErrorResponse { error: msg, code: code.to_string(), details: None })))
+        }
+    }
+}
+
+#[utoipa::path(
+    post,
+    path = "/api/posts/{id}/solution",
+    responses(
+        (status = 200, description = "Post marked as solution", body = PostWithAuthor),
+        (status = 401, description = "Unauthorized", body = ErrorResponse),
+        (status = 403, description = "Forbidden", body = ErrorResponse),
+        (status = 404, description = "Not found", body = ErrorResponse)
+    ),
+    security(("bearer_auth" = [])),
+    tag = "posts"
+)]
+pub async fn mark_solution(
+    State(state): State<AppState>,
+    AuthUser(user): AuthUser,
+    Path(id): Path<Uuid>,
+) -> Response {
+    match state.post_service.mark_solution(id, user.id, user.role).await {
+        Ok(post) => json_response(StatusCode::OK, post),
+        Err(e) => {
+            let msg = e.to_string();
+            let (status, code) = if msg.contains("Insufficient") {
+                (StatusCode::FORBIDDEN, "FORBIDDEN")
+            } else if msg.contains("not found") {
+                (StatusCode::NOT_FOUND, "NOT_FOUND")
+            } else {
+                (StatusCode::BAD_REQUEST, "MARK_FAILED")
+            };
+            axum::response::IntoResponse::into_response((status, Json(ErrorResponse { error: msg, code: code.to_string(), details: None })))
+        }
+    }
+}
+
+#[utoipa::path(
+    delete,
+    path = "/api/posts/{id}/solution",
+    responses(
+        (status = 200, description = "Solution unmarked", body = PostWithAuthor),
+        (status = 401, description = "Unauthorized", body = ErrorResponse),
+        (status = 403, description = "Forbidden", body = ErrorResponse),
+        (status = 404, description = "Not found", body = ErrorResponse)
+    ),
+    security(("bearer_auth" = [])),
+    tag = "posts"
+)]
+pub async fn unmark_solution(
+    State(state): State<AppState>,
+    AuthUser(user): AuthUser,
+    Path(id): Path<Uuid>,
+) -> Response {
+    match state.post_service.unmark_solution(id, user.id, user.role).await {
+        Ok(post) => json_response(StatusCode::OK, post),
+        Err(e) => {
+            let msg = e.to_string();
+            let (status, code) = if msg.contains("Insufficient") {
+                (StatusCode::FORBIDDEN, "FORBIDDEN")
+            } else if msg.contains("not found") {
+                (StatusCode::NOT_FOUND, "NOT_FOUND")
+            } else {
+                (StatusCode::BAD_REQUEST, "UNMARK_FAILED")
+            };
+            axum::response::IntoResponse::into_response((status, Json(ErrorResponse { error: msg, code: code.to_string(), details: None })))
+        }
+    }
+}
+
+#[utoipa::path(
+    delete,
+    path = "/api/posts/{id}",
+    responses(
+        (status = 204, description = "Post deleted"),
+        (status = 401, description = "Unauthorized", body = ErrorResponse),
+        (status = 403, description = "Forbidden", body = ErrorResponse),
+        (status = 404, description = "Not found", body = ErrorResponse)
+    ),
+    security(("bearer_auth" = [])),
+    tag = "posts"
+)]
+pub async fn delete_post(
+    State(state): State<AppState>,
+    AuthUser(user): AuthUser,
+    Path(id): Path<Uuid>,
+) -> Response {
+    match state.post_service.delete(id, user.id, user.role).await {
+        Ok(_) => status_response(StatusCode::NO_CONTENT),
+        Err(e) => {
+            let msg = e.to_string();
+            let (status, code) = if msg.contains("Insufficient") {
+                (StatusCode::FORBIDDEN, "FORBIDDEN")
+            } else if msg.contains("not found") {
+                (StatusCode::NOT_FOUND, "NOT_FOUND")
+            } else {
+                (StatusCode::INTERNAL_SERVER_ERROR, "DELETE_FAILED")
+            };
+            axum::response::IntoResponse::into_response((status, Json(ErrorResponse { error: msg, code: code.to_string(), details: None })))
+        }
+    }
+}
+
+// Additional DTOs for handlers
+use serde::Deserialize;
+use utoipa::ToSchema;
+
+#[derive(Debug, Deserialize, Validate, ToSchema)]
+pub struct UpdateProfileRequest {
+    #[validate(length(max = 50))]
+    pub display_name: Option<String>,
+    #[validate(length(max = 500))]
+    pub bio: Option<String>,
+    #[validate(url)]
+    pub avatar_url: Option<String>,
+}
+
+#[derive(Debug, Deserialize, Validate, ToSchema)]
+pub struct ChangePasswordRequest {
+    pub current_password: String,
+    #[validate(length(min = 8, max = 128))]
+    pub new_password: String,
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct CategoryListParams {
+    pub include_inactive: Option<bool>,
+    pub with_stats: Option<bool>,
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct ThreadListParams {
+    pub category_id: Option<Uuid>,
+    pub sort: Option<String>,
+}
