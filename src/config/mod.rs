@@ -48,10 +48,16 @@ pub struct JwtConfig {
     pub audience: String,
 }
 
-#[derive(Debug, Clone, Deserialize, Serialize)]
+#[derive(Debug, Clone, Deserialize, Serialize, Default)]
 pub struct RedisConfig {
-    pub url: String,
+    #[serde(default)]
+    pub url: Option<String>,
+    #[serde(default = "default_max_connections")]
     pub max_connections: u32,
+}
+
+fn default_max_connections() -> u32 {
+    10
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
@@ -118,10 +124,7 @@ impl Default for AppConfig {
                 issuer: "vasak-forum-service".to_string(),
                 audience: "vasak-forum-web".to_string(),
             },
-            redis: RedisConfig {
-                url: "redis://localhost:6379".to_string(),
-                max_connections: 10,
-            },
+            redis: RedisConfig::default(),
             cors: CorsConfig {
                 allowed_origins: vec!["http://localhost:5173".to_string()],
                 allowed_methods: vec!["GET", "POST", "PUT", "DELETE", "OPTIONS"]

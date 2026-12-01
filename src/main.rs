@@ -12,6 +12,7 @@ mod presentation;
 use config::AppConfig;
 use infrastructure::database::create_pool;
 use infrastructure::auth::AuthService;
+use infrastructure::cache::create_cache;
 use application::services::{UserService, CategoryService, ThreadService, PostService};
 use presentation::routes::create_router;
 use presentation::middleware::apply_layers;
@@ -32,12 +33,16 @@ async fn main() -> anyhow::Result<()> {
     let pool = create_pool(&config.database).await?;
     info!("Database pool created and migrations run");
 
+    // Initialize cache (Redis if configured, otherwise in-memory)
+    let cache = create_cache(config.redis.url.clone()).await?;
+    info!("Cache initialized");
+
     // Create services
     let auth_service = Arc::new(AuthService::new(config.jwt.clone()));
-    let user_service = Arc::new(UserService::new(pool.clone(), auth_service.clone()));
-    let category_service = Arc::new(CategoryService::new(pool.clone()));
-    let thread_service = Arc::new(ThreadService::new(pool.clone()));
-    let post_service = Arc::new(PostService::new(pool.clone()));
+    let user_service = Arc::new(UserService::new(pool.clone(), auth_service.clone(), cache.clone()));
+    let category_service = Arc::new(CategoryService::new(pool.clone(), cache.clone()));
+    let thread_service = Arc::new(ThreadService::new(pool.clone(), cache.clone()));
+    let post_service = Arc::new(PostService::new(pool.clone(), cache.clone()));
 
     // Create router
     let app = create_router(user_service, category_service, thread_service, post_service);

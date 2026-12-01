@@ -1,5 +1,6 @@
 use crate::domain::models::*;
 use crate::infrastructure::auth::AuthService;
+use crate::infrastructure::cache::MemoryCache;
 use crate::infrastructure::database::repositories::{CategoryRepository, PostRepository, ThreadRepository, UserRepository};
 use anyhow::{anyhow, Result};
 use chrono::Utc;
@@ -10,13 +11,15 @@ use uuid::Uuid;
 pub struct UserService {
     user_repo: UserRepository,
     auth: Arc<AuthService>,
+    cache: Arc<MemoryCache>,
 }
 
 impl UserService {
-    pub fn new(pool: PgPool, auth: Arc<AuthService>) -> Self {
+    pub fn new(pool: PgPool, auth: Arc<AuthService>, cache: Arc<MemoryCache>) -> Self {
         Self {
             user_repo: UserRepository::new(pool),
             auth,
+            cache,
         }
     }
 
@@ -138,12 +141,14 @@ impl UserService {
 
 pub struct CategoryService {
     category_repo: CategoryRepository,
+    cache: Arc<MemoryCache>,
 }
 
 impl CategoryService {
-    pub fn new(pool: PgPool) -> Self {
+    pub fn new(pool: PgPool, cache: Arc<MemoryCache>) -> Self {
         Self {
             category_repo: CategoryRepository::new(pool),
+            cache,
         }
     }
 
@@ -211,13 +216,15 @@ impl CategoryService {
 pub struct ThreadService {
     thread_repo: ThreadRepository,
     category_repo: CategoryRepository,
+    cache: Arc<MemoryCache>,
 }
 
 impl ThreadService {
-    pub fn new(pool: PgPool) -> Self {
+    pub fn new(pool: PgPool, cache: Arc<MemoryCache>) -> Self {
         Self {
             thread_repo: ThreadRepository::new(pool.clone()),
             category_repo: CategoryRepository::new(pool),
+            cache,
         }
     }
 
@@ -339,13 +346,15 @@ impl ThreadService {
 pub struct PostService {
     post_repo: PostRepository,
     thread_repo: ThreadRepository,
+    cache: Arc<MemoryCache>,
 }
 
 impl PostService {
-    pub fn new(pool: PgPool) -> Self {
+    pub fn new(pool: PgPool, cache: Arc<MemoryCache>) -> Self {
         Self {
             post_repo: PostRepository::new(pool.clone()),
             thread_repo: ThreadRepository::new(pool),
+            cache,
         }
     }
 
