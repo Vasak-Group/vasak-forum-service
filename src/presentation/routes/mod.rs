@@ -7,6 +7,8 @@ use std::sync::Arc;
 use utoipa::OpenApi;
 use utoipa_swagger_ui::SwaggerUi;
 
+use vasak_gamification::engine::GamificationEngine;
+
 #[derive(OpenApi)]
 #[openapi(
     paths(
@@ -83,6 +85,7 @@ pub fn create_router(
     thread_service: Arc<crate::application::services::ThreadService>,
     post_service: Arc<crate::application::services::PostService>,
     report_service: Arc<crate::application::services::ReportService>,
+    _gamification_engine: Arc<dyn vasak_gamification::engine::GamificationEngine>,
 ) -> Router {
     let auth_routes = Router::new()
         .route("/register", post(register))
