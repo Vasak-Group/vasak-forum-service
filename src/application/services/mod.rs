@@ -2,7 +2,7 @@ use crate::domain::models::*;
 use crate::infrastructure::auth::AuthService;
 use crate::infrastructure::cache::MemoryCache;
 use crate::infrastructure::database::repositories::{
-    CategoryRepository, PostRepository, ThreadRepository, UserRepository,
+    CategoryRepository, PostRepository, ReportRepository, ThreadRepository, UserRepository,
 };
 use anyhow::{anyhow, Result};
 use chrono::Utc;
@@ -133,6 +133,20 @@ impl UserService {
         Ok(user.into())
     }
 
+    // El extractor de autenticación usa esto: una cuenta desactivada pierde el
+    // acceso aunque su JWT siga vigente.
+    pub async fn get_active_profile(&self, user_id: Uuid) -> Result<UserProfile> {
+        let user = self
+            .user_repo
+            .find_by_id(user_id)
+            .await?
+            .ok_or_else(|| anyhow!("User not found"))?;
+        if !user.is_active {
+            return Err(anyhow!("Account is deactivated"));
+        }
+        Ok(user.into())
+    }
+
     pub async fn update_profile(
         &self,
         user_id: Uuid,
@@ -174,6 +188,53 @@ impl UserService {
     pub async fn search_users(&self, query: &str, limit: i64) -> Result<Vec<UserProfile>> {
         self.user_repo.search(query, limit).await
     }
+
+    pub async fn list_users(
+        &self,
+        actor_role: UserRole,
+        pagination: &PaginationParams,
+        role: Option<UserRole>,
+        is_active: Option<bool>,
+    ) -> Result<PaginatedResponse<AdminUser>> {
+        if !actor_role.is_moderator_or_admin() {
+            return Err(anyhow!("Insufficient permissions"));
+        }
+        self.user_repo.list(pagination, role, is_active).await
+    }
+
+    pub async fn update_user(
+        &self,
+        actor_id: Uuid,
+        target_id: Uuid,
+        actor_role: UserRole,
+        req: UpdateUserRequest,
+    ) -> Result<AdminUser> {
+        authorize_admin_change(actor_id, target_id, actor_role, &req)?;
+        let user = self
+            .user_repo
+            .update_admin_fields(target_id, req.role, req.is_active)
+            .await?
+            .ok_or_else(|| anyhow!("User not found"))?;
+        Ok(user.into())
+    }
+}
+
+pub fn authorize_admin_change(
+    actor_id: Uuid,
+    target_id: Uuid,
+    actor_role: UserRole,
+    req: &UpdateUserRequest,
+) -> Result<()> {
+    if !actor_role.is_admin() {
+        return Err(anyhow!("Insufficient permissions"));
+    }
+    if req.role.is_none() && req.is_active.is_none() {
+        return Err(anyhow!("No fields to update"));
+    }
+    if actor_id == target_id && (req.role.is_some() || req.is_active.is_some()) {
+        return Err(anyhow!("Insufficient permissions"));
+    }
+    Ok(())
 }
 
 pub struct CategoryService {
@@ -226,8 +287,9 @@ impl CategoryService {
 
     pub async fn list_with_stats(
         &self,
+        include_inactive: bool,
     ) -> Result<Vec<crate::infrastructure::database::repositories::CategoryWithStats>> {
-        self.category_repo.get_with_stats().await
+        self.category_repo.get_with_stats(include_inactive).await
     }
 
     pub async fn search_categories(&self, query: &str, limit: i64) -> Result<Vec<Category>> {
@@ -599,5 +661,169 @@ impl PostService {
         }
 
         self.post_repo.delete(id, post.post.thread_id).await
+    }
+}
+
+pub struct ReportService {
+    report_repo: ReportRepository,
+    thread_repo: ThreadRepository,
+    post_repo: PostRepository,
+}
+
+impl ReportService {
+    pub fn new(pool: PgPool) -> Self {
+        Self {
+            report_repo: ReportRepository::new(pool.clone()),
+            thread_repo: ThreadRepository::new(pool.clone()),
+            post_repo: PostRepository::new(pool),
+        }
+    }
+
+    pub async fn create(&self, reporter_id: Uuid, req: CreateReportRequest) -> Result<Report> {
+        let reason = req.reason.trim().to_string();
+        if reason.is_empty() {
+            return Err(anyhow!("Reason is required"));
+        }
+
+        let (thread_id, post_id) = match req.target_type {
+            ReportTarget::Thread => {
+                self.thread_repo
+                    .find_by_id(req.target_id)
+                    .await?
+                    .ok_or_else(|| anyhow!("Thread not found"))?;
+                (req.target_id, None)
+            }
+            ReportTarget::Post => {
+                let post = self
+                    .post_repo
+                    .find_by_id(req.target_id)
+                    .await?
+                    .ok_or_else(|| anyhow!("Post not found"))?;
+                (post.post.thread_id, Some(req.target_id))
+            }
+        };
+
+        let now = Utc::now();
+        let report = Report {
+            id: Uuid::new_v4(),
+            reporter_id,
+            target_type: req.target_type,
+            thread_id,
+            post_id,
+            reason,
+            status: ReportStatus::Pending,
+            resolved_by: None,
+            resolution_note: None,
+            resolved_at: None,
+            created_at: now,
+            updated_at: now,
+        };
+
+        self.report_repo
+            .create(&report)
+            .await?
+            .ok_or_else(|| anyhow!("Report already exists"))
+    }
+
+    pub async fn list(
+        &self,
+        actor_role: UserRole,
+        status: Option<ReportStatus>,
+        pagination: &PaginationParams,
+    ) -> Result<PaginatedResponse<ReportWithContext>> {
+        if !actor_role.is_moderator_or_admin() {
+            return Err(anyhow!("Insufficient permissions"));
+        }
+        self.report_repo.list(status, pagination).await
+    }
+
+    pub async fn resolve(
+        &self,
+        id: Uuid,
+        actor_id: Uuid,
+        actor_role: UserRole,
+        req: ResolveReportRequest,
+    ) -> Result<ReportWithContext> {
+        if !actor_role.is_moderator_or_admin() {
+            return Err(anyhow!("Insufficient permissions"));
+        }
+
+        let note = req
+            .resolution_note
+            .as_deref()
+            .map(str::trim)
+            .filter(|note| !note.is_empty());
+
+        self.report_repo
+            .resolve(id, actor_id, note)
+            .await?
+            .ok_or_else(|| anyhow!("Report not found"))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn request(role: Option<UserRole>, is_active: Option<bool>) -> UpdateUserRequest {
+        UpdateUserRequest { role, is_active }
+    }
+
+    #[test]
+    fn un_admin_puede_cambiar_el_rol_de_otro_usuario() {
+        let actor = Uuid::new_v4();
+        let target = Uuid::new_v4();
+        assert!(authorize_admin_change(
+            actor,
+            target,
+            UserRole::Admin,
+            &request(Some(UserRole::Moderator), None)
+        )
+        .is_ok());
+    }
+
+    #[test]
+    fn un_admin_puede_desactivar_a_otro_usuario() {
+        let actor = Uuid::new_v4();
+        let target = Uuid::new_v4();
+        assert!(authorize_admin_change(
+            actor,
+            target,
+            UserRole::Admin,
+            &request(None, Some(false))
+        )
+        .is_ok());
+    }
+
+    #[test]
+    fn un_no_admin_no_puede_cambiar_usuarios() {
+        for role in [UserRole::User, UserRole::Moderator] {
+            let actor = Uuid::new_v4();
+            let target = Uuid::new_v4();
+            let result =
+                authorize_admin_change(actor, target, role, &request(Some(UserRole::Admin), None));
+            assert!(result.is_err());
+        }
+    }
+
+    #[test]
+    fn una_peticion_vacia_se_rechaza() {
+        let actor = Uuid::new_v4();
+        let target = Uuid::new_v4();
+        assert!(
+            authorize_admin_change(actor, target, UserRole::Admin, &request(None, None)).is_err()
+        );
+    }
+
+    #[test]
+    fn un_admin_no_puede_cambiar_su_propio_rol_ni_estado() {
+        let actor = Uuid::new_v4();
+        for req in [
+            request(Some(UserRole::User), None),
+            request(None, Some(false)),
+            request(Some(UserRole::User), Some(false)),
+        ] {
+            assert!(authorize_admin_change(actor, actor, UserRole::Admin, &req).is_err());
+        }
     }
 }

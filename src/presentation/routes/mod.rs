@@ -13,7 +13,8 @@ use utoipa_swagger_ui::SwaggerUi;
         register, login, refresh_token, me, update_profile, change_password,
         list_categories, create_category, get_category, update_category, delete_category,
         list_threads, create_thread, get_thread, get_thread_by_slug, update_thread, delete_thread,
-        list_posts, create_post, update_post, mark_solution, unmark_solution, delete_post
+        list_posts, create_post, update_post, mark_solution, unmark_solution, delete_post,
+        list_users, update_user, create_report, list_reports, resolve_report
     ),
     components(
         schemas(
@@ -36,6 +37,16 @@ use utoipa_swagger_ui::SwaggerUi;
             crate::domain::models::Post,
             crate::domain::models::PaginatedResponse<crate::domain::models::ThreadWithDetails>,
             crate::domain::models::PaginatedResponse<crate::domain::models::PostWithAuthor>,
+            crate::domain::models::PaginatedResponse<crate::domain::models::AdminUser>,
+            crate::domain::models::AdminUser,
+            crate::domain::models::PaginatedResponse<crate::domain::models::ReportWithContext>,
+            crate::domain::models::Report,
+            crate::domain::models::ReportWithContext,
+            crate::domain::models::ReportStatus,
+            crate::domain::models::ReportTarget,
+            crate::domain::models::UpdateUserRequest,
+            crate::domain::models::CreateReportRequest,
+            crate::domain::models::ResolveReportRequest,
             crate::domain::models::ErrorResponse,
             crate::domain::models::MessageResponse,
             crate::domain::models::UserRole,
@@ -47,7 +58,9 @@ use utoipa_swagger_ui::SwaggerUi;
         (name = "auth", description = "Authentication endpoints"),
         (name = "categories", description = "Forum category management"),
         (name = "threads", description = "Thread/discussion management"),
-        (name = "posts", description = "Post/reply management")
+        (name = "posts", description = "Post/reply management"),
+        (name = "admin", description = "User administration"),
+        (name = "reports", description = "Content reports")
     ),
     info(
         title = "Vasak Forum API",
@@ -69,6 +82,7 @@ pub fn create_router(
     category_service: Arc<crate::application::services::CategoryService>,
     thread_service: Arc<crate::application::services::ThreadService>,
     post_service: Arc<crate::application::services::PostService>,
+    report_service: Arc<crate::application::services::ReportService>,
 ) -> Router {
     let auth_routes = Router::new()
         .route("/register", post(register))
@@ -104,11 +118,22 @@ pub fn create_router(
         .route("/:id/solution", post(mark_solution))
         .route("/:id/solution", delete(unmark_solution));
 
+    let user_routes = Router::new()
+        .route("/", get(list_users))
+        .route("/:id", put(update_user));
+
+    let report_routes = Router::new()
+        .route("/", get(list_reports))
+        .route("/", post(create_report))
+        .route("/:id/resolve", put(resolve_report));
+
     let api_routes = Router::new()
         .nest("/auth", auth_routes)
         .nest("/categories", category_routes)
         .nest("/threads", thread_routes)
         .nest("/posts", post_routes)
+        .nest("/users", user_routes)
+        .nest("/reports", report_routes)
         .route("/search", get(search));
 
     let app_state = crate::application::handlers::AppState {
@@ -116,6 +141,7 @@ pub fn create_router(
         category_service,
         thread_service,
         post_service,
+        report_service,
     };
 
     Router::new()
