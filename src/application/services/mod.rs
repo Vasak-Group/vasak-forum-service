@@ -10,18 +10,33 @@ use sqlx::PgPool;
 use std::sync::Arc;
 use uuid::Uuid;
 
+use vasak_gamification::events::GamificationEvent;
+
 pub struct UserService {
     user_repo: UserRepository,
     auth: Arc<AuthService>,
     cache: Arc<MemoryCache>,
+    gamification: Option<Arc<dyn vasak_gamification::engine::GamificationEngine>>,
 }
 
 impl UserService {
-    pub fn new(pool: PgPool, auth: Arc<AuthService>, cache: Arc<MemoryCache>) -> Self {
+    pub fn new(
+        pool: PgPool,
+        auth: Arc<AuthService>,
+        cache: Arc<MemoryCache>,
+        gamification: Option<Arc<dyn vasak_gamification::engine::GamificationEngine>>,
+    ) -> Self {
         Self {
             user_repo: UserRepository::new(pool),
             auth,
             cache,
+            gamification,
+        }
+    }
+
+    async fn emit_gamification_event(&self, event: vasak_gamification::events::GamificationEvent) {
+        if let Some(gamification) = &self.gamification {
+            let _ = gamification.process_event(event).await;
         }
     }
 
@@ -60,6 +75,12 @@ impl UserService {
         let user = self.user_repo.create(&user).await?;
         let (access_token, refresh_token) = self.auth.generate_token_pair(&user)?;
 
+        // Emit gamification event for registration
+        self.emit_gamification_event(vasak_gamification::events::GamificationEvent::UserRegistered {
+            user_id: user.id,
+            timestamp: Utc::now(),
+        }).await;
+
         Ok(AuthResponse {
             access_token,
             refresh_token,
@@ -90,6 +111,12 @@ impl UserService {
         self.user_repo.update_last_login(user.id).await?;
 
         let (access_token, refresh_token) = self.auth.generate_token_pair(&user)?;
+
+        // Emit gamification event for daily login
+        self.emit_gamification_event(vasak_gamification::events::GamificationEvent::UserLoggedIn {
+            user_id: user.id,
+            timestamp: Utc::now(),
+        }).await;
 
         Ok(AuthResponse {
             access_token,

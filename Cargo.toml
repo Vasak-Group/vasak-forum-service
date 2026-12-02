@@ -1,17 +1,16 @@
-[package]
-name = "vasak_forum_service"
-version = "0.2.3"
-edition = "2021"
-description = "VasakOS Forum Backend Service"
-license = "MIT OR Apache-2.0"
+[workspace]
+resolver = "2"
+members = [
+    "vasak-gamification",
+]
 
-[dependencies]
+[workspace.dependencies]
 # Web framework
 axum = { version = "0.7", features = ["macros"] }
 axum-extra = { version = "0.9", features = ["cookie", "cookie-signed"] }
 tower = { version = "0.4", features = ["util", "limit", "timeout", "load-shed"] }
 tower-http = { version = "0.5", features = ["cors", "compression-br", "trace", "limit", "timeout"] }
-tokio = { version = "1.38", features = ["full", "macros", "rt-multi-thread"] }
+tokio = { version = "1.38", features = ["full", "macros", "rt-multi-thread", "time"] }
 
 # Database
 sqlx = { version = "0.8", features = ["runtime-tokio-rustls", "postgres", "uuid", "chrono", "json", "macros"] }
@@ -58,13 +57,87 @@ thiserror = "1.0"
 once_cell = "1.19"
 num_cpus = "1.16"
 rand = "0.8"
+async-trait = "0.1"
+bigdecimal = { version = "0.4", features = ["serde"] }
+
+[workspace.package]
+version = "0.2.3"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/Vasak-Group/vasak-forum-service"
+
+[package]
+name = "vasak_forum_service"
+version = "0.2.3"
+edition = "2021"
+description = "VasakOS Forum Backend Service"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/Vasak-Group/vasak-forum-service"
+
+[dependencies]
+# Web framework
+axum = { workspace = true, features = ["macros"] }
+axum-extra = { workspace = true, features = ["cookie", "cookie-signed"] }
+tower = { workspace = true, features = ["util", "limit", "timeout", "load-shed"] }
+tower-http = { workspace = true, features = ["cors", "compression-br", "trace", "limit", "timeout"] }
+tokio = { workspace = true, features = ["full", "macros", "rt-multi-thread"] }
+
+# Database
+sqlx = { workspace = true, features = ["runtime-tokio-rustls", "postgres", "uuid", "chrono", "json", "macros"] }
+
+# Serialization
+serde = { workspace = true, features = ["derive"] }
+serde_json = { workspace = true }
+serde_with = { workspace = true }
+
+# Auth
+jsonwebtoken = { workspace = true, features = ["rust_crypto"] }
+argon2 = { workspace = true, features = ["std"] }
+uuid = { workspace = true, features = ["v4", "serde"] }
+chrono = { workspace = true, features = ["serde"] }
+
+# Config
+config = { workspace = true, features = ["toml"] }
+figment = { workspace = true, features = ["toml", "env"] }
+dotenvy = { workspace = true }
+
+# Observability
+tracing = { workspace = true }
+tracing-subscriber = { workspace = true, features = ["env-filter", "fmt", "json"] }
+tracing-opentelemetry = { workspace = true }
+opentelemetry = { workspace = true, features = ["trace"] }
+opentelemetry-otlp = { workspace = true, features = ["tonic"] }
+
+# Validation
+validator = { workspace = true, features = ["derive"] }
+
+# OpenAPI
+utoipa = { workspace = true, features = ["axum_extras", "chrono", "uuid"] }
+utoipa-swagger-ui = { workspace = true, features = ["axum"] }
+
+# Email (for verification)
+lettre = { workspace = true, features = ["tokio1", "smtp-transport", "builder", "tokio1-rustls-tls"], default-features = false }
+
+# Rate limiting
+governor = { workspace = true }
+
+# Utils
+anyhow = { workspace = true }
+thiserror = { workspace = true }
+once_cell = { workspace = true }
+num_cpus = { workspace = true }
+rand = { workspace = true }
+async-trait = { workspace = true }
+
+# Gamification (local crate)
+vasak-gamification = { path = "vasak-gamification" }
 
 [dev-dependencies]
 tokio-test = "0.4"
 reqwest = { version = "0.12", features = ["json", "cookies", "rustls-tls"] }
 wiremock = "0.6"
 testcontainers = { version = "0.18", features = [] }
-sqlx = { version = "0.8", features = ["runtime-tokio-rustls", "postgres", "uuid", "chrono", "json", "macros"] }
+sqlx = { workspace = true, features = ["runtime-tokio-rustls", "postgres", "uuid", "chrono", "json", "macros", "migrate"] }
 
 [[bin]]
 name = "vasak-forum-service"

@@ -18,6 +18,12 @@ use infrastructure::database::create_pool;
 use presentation::middleware::apply_layers;
 use presentation::routes::create_router;
 
+use vasak_gamification::{
+    engine::{GamificationEngine, GamificationEngineImpl},
+    events::NoopEventPublisher,
+    repository::sqlx_store::SqlxGamificationStore,
+};
+
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
     // Initialize tracing
@@ -38,12 +44,21 @@ async fn main() -> anyhow::Result<()> {
     let cache = create_cache(config.redis.url.clone()).await?;
     info!("Cache initialized");
 
+    // Create gamification engine
+    let gamification_store = Arc::new(SqlxGamificationStore::new(pool.clone()));
+    let event_publisher = Arc::new(NoopEventPublisher);
+    let gamification_engine = Arc::new(
+        GamificationEngineImpl::new(gamification_store, event_publisher)
+    );
+    info!("Gamification engine initialized");
+
     // Create services
     let auth_service = Arc::new(AuthService::new(config.jwt.clone()));
     let user_service = Arc::new(UserService::new(
         pool.clone(),
         auth_service.clone(),
         cache.clone(),
+        Some(gamification_engine.clone()),
     ));
     let category_service = Arc::new(CategoryService::new(pool.clone(), cache.clone()));
     let thread_service = Arc::new(ThreadService::new(pool.clone(), cache.clone()));
@@ -58,6 +73,7 @@ async fn main() -> anyhow::Result<()> {
         thread_service,
         post_service,
         report_service,
+        gamification_engine,
     );
     let app = apply_layers(app, &config);
 

@@ -1,0 +1,17 @@
+[xp]
+register = { base_xp = 50, daily_limit = 1, enabled = true }
+complete_profile = { base_xp = 50, daily_limit = 1, enabled = true }
+daily_login = { base_xp = 10, daily_limit = 1, enabled = true }
+create_thread = { base_xp = 25, daily_limit = 3, cooldown_seconds = 0, min_chars = 150, enabled = true }
+reply = { base_xp = 10, daily_limit = 10, cooldown_seconds = 60, enabled = true }
+receive_like = { base_xp = 5, daily_limit = 0, enabled = true }
+mark_solution = { base_xp = 50, daily_limit = 0, enabled = true }
+unlock_achievement = { base_xp = 50, daily_limit = 0, enabled = true }
+
+[levels]
+base_xp_per_level = 100
+block_size = 10
+xp_increase_per_block = 100
+
+max_streak_bonus = 100
+streak_bonus_per_day = 5
