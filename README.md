@@ -84,6 +84,17 @@ See `.env.example` for all options. Key variables:
 - `POST /api/posts/{id}/solution` - Mark as solution (thread author or mod/admin)
 - `DELETE /api/posts/{id}/solution` - Unmark solution
 
+### Users (mod/admin)
+
+- `GET /api/users` - List users (pagination, filter by `role`, `is_active`)
+- `PUT /api/users/{id}` - Change role and/or active state (admin only, not yourself)
+
+### Reports
+
+- `POST /api/reports` - Report a thread or post (`target_type`, `target_id`, `reason`)
+- `GET /api/reports` - List reports (mod/admin, filter by `status`)
+- `PUT /api/reports/{id}/resolve` - Resolve a report (mod/admin, optional `resolution_note`)
+
 ## Database Schema
 
 ```sql

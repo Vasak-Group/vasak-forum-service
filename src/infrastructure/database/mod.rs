@@ -20,7 +20,7 @@ pub async fn create_pool(config: &DatabaseConfig) -> anyhow::Result<PgPool> {
 pub mod repositories {
     use super::*;
     use crate::domain::models::*;
-    use anyhow::Result;
+    use anyhow::{anyhow, Result};
     use chrono::{DateTime, Utc};
     use serde::{Deserialize, Serialize};
     use sqlx::Row;
@@ -109,6 +109,78 @@ pub mod repositories {
                 .map(Self::row_to_user)
                 .map(|u| u.into())
                 .collect())
+        }
+
+        pub async fn list(
+            &self,
+            pagination: &PaginationParams,
+            role: Option<UserRole>,
+            is_active: Option<bool>,
+        ) -> Result<PaginatedResponse<AdminUser>> {
+            let total: i64 = sqlx::query_scalar(
+                r#"
+                SELECT COUNT(*) FROM users
+                WHERE ($1::user_role IS NULL OR role = $1)
+                AND ($2::boolean IS NULL OR is_active = $2)
+                "#,
+            )
+            .bind(role)
+            .bind(is_active)
+            .fetch_one(&self.pool)
+            .await?;
+
+            let rows = sqlx::query(
+                r#"
+                SELECT * FROM users
+                WHERE ($1::user_role IS NULL OR role = $1)
+                AND ($2::boolean IS NULL OR is_active = $2)
+                ORDER BY created_at DESC, id DESC
+                LIMIT $3 OFFSET $4
+                "#,
+            )
+            .bind(role)
+            .bind(is_active)
+            .bind(pagination.limit())
+            .bind(pagination.offset())
+            .fetch_all(&self.pool)
+            .await?;
+
+            let data = rows
+                .iter()
+                .map(Self::row_to_user)
+                .map(AdminUser::from)
+                .collect();
+            Ok(PaginatedResponse::new(
+                data,
+                total,
+                pagination.page(),
+                pagination.per_page(),
+            ))
+        }
+
+        pub async fn update_admin_fields(
+            &self,
+            id: Uuid,
+            role: Option<UserRole>,
+            is_active: Option<bool>,
+        ) -> Result<Option<User>> {
+            let row = sqlx::query(
+                r#"
+                UPDATE users
+                SET role = COALESCE($1, role),
+                    is_active = COALESCE($2, is_active),
+                    updated_at = $3
+                WHERE id = $4
+                RETURNING *
+                "#,
+            )
+            .bind(role)
+            .bind(is_active)
+            .bind(Utc::now())
+            .bind(id)
+            .fetch_optional(&self.pool)
+            .await?;
+            Ok(row.map(|row| Self::row_to_user(&row)))
         }
 
         pub async fn update_last_login(&self, id: Uuid) -> Result<()> {
@@ -284,7 +356,10 @@ pub mod repositories {
             Ok(())
         }
 
-        pub async fn get_with_stats(&self) -> Result<Vec<CategoryWithStats>> {
+        pub async fn get_with_stats(
+            &self,
+            include_inactive: bool,
+        ) -> Result<Vec<CategoryWithStats>> {
             let rows = sqlx::query(
                 r#"
                 SELECT 
@@ -309,11 +384,12 @@ pub mod repositories {
                 FROM categories c
                 LEFT JOIN threads t ON c.id = t.category_id
                 LEFT JOIN posts p ON t.id = p.thread_id
-                WHERE c.is_active = true
+                WHERE $1 OR c.is_active = true
                 GROUP BY c.id
                 ORDER BY c.sort_order, c.name
                 "#,
             )
+            .bind(include_inactive)
             .fetch_all(&self.pool)
             .await?;
             Ok(rows.iter().map(Self::row_to_category_with_stats).collect())
@@ -861,6 +937,181 @@ pub mod repositories {
                 author_display_name: row.get("author_display_name"),
                 author_avatar_url: row.get("author_avatar_url"),
                 author_role: row.get("author_role"),
+            }
+        }
+    }
+
+    pub struct ReportRepository {
+        pool: PgPool,
+    }
+
+    impl ReportRepository {
+        pub fn new(pool: PgPool) -> Self {
+            Self { pool }
+        }
+
+        pub async fn create(&self, report: &Report) -> Result<Option<Report>> {
+            let row = sqlx::query(
+                r#"
+                INSERT INTO reports (
+                    id, reporter_id, target_type, thread_id, post_id, reason, status, created_at, updated_at
+                )
+                VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+                ON CONFLICT DO NOTHING
+                RETURNING *
+                "#,
+            )
+            .bind(report.id)
+            .bind(report.reporter_id)
+            .bind(report.target_type)
+            .bind(report.thread_id)
+            .bind(report.post_id)
+            .bind(&report.reason)
+            .bind(report.status)
+            .bind(report.created_at)
+            .bind(report.updated_at)
+            .fetch_optional(&self.pool)
+            .await?;
+            Ok(row.map(|row| Self::row_to_report(&row)))
+        }
+
+        pub async fn find_with_context(&self, id: Uuid) -> Result<Option<ReportWithContext>> {
+            let row = sqlx::query(
+                r#"
+                SELECT
+                    r.*,
+                    u.username AS reporter_username,
+                    t.title AS thread_title,
+                    t.slug AS thread_slug,
+                    c.slug AS category_slug,
+                    LEFT(p.content, 200) AS post_excerpt
+                FROM reports r
+                JOIN users u ON r.reporter_id = u.id
+                JOIN threads t ON r.thread_id = t.id
+                JOIN categories c ON t.category_id = c.id
+                LEFT JOIN posts p ON r.post_id = p.id
+                WHERE r.id = $1
+                "#,
+            )
+            .bind(id)
+            .fetch_optional(&self.pool)
+            .await?;
+            Ok(row.map(|row| Self::row_to_report_with_context(&row)))
+        }
+
+        pub async fn list(
+            &self,
+            status: Option<ReportStatus>,
+            pagination: &PaginationParams,
+        ) -> Result<PaginatedResponse<ReportWithContext>> {
+            let total: i64 = sqlx::query_scalar(
+                r#"
+                SELECT COUNT(*) FROM reports
+                WHERE ($1::report_status IS NULL OR status = $1)
+                "#,
+            )
+            .bind(status)
+            .fetch_one(&self.pool)
+            .await?;
+
+            let rows = sqlx::query(
+                r#"
+                SELECT
+                    r.*,
+                    u.username AS reporter_username,
+                    t.title AS thread_title,
+                    t.slug AS thread_slug,
+                    c.slug AS category_slug,
+                    LEFT(p.content, 200) AS post_excerpt
+                FROM reports r
+                JOIN users u ON r.reporter_id = u.id
+                JOIN threads t ON r.thread_id = t.id
+                JOIN categories c ON t.category_id = c.id
+                LEFT JOIN posts p ON r.post_id = p.id
+                WHERE ($1::report_status IS NULL OR r.status = $1)
+                ORDER BY r.created_at DESC, r.id DESC
+                LIMIT $2 OFFSET $3
+                "#,
+            )
+            .bind(status)
+            .bind(pagination.limit())
+            .bind(pagination.offset())
+            .fetch_all(&self.pool)
+            .await?;
+
+            let data = rows.iter().map(Self::row_to_report_with_context).collect();
+            Ok(PaginatedResponse::new(
+                data,
+                total,
+                pagination.page(),
+                pagination.per_page(),
+            ))
+        }
+
+        pub async fn resolve(
+            &self,
+            id: Uuid,
+            resolved_by: Uuid,
+            resolution_note: Option<&str>,
+        ) -> Result<Option<ReportWithContext>> {
+            let row = sqlx::query(
+                r#"
+                UPDATE reports
+                SET status = 'resolved',
+                    resolved_by = $1,
+                    resolution_note = $2,
+                    resolved_at = NOW(),
+                    updated_at = NOW()
+                WHERE id = $3 AND status = 'pending'
+                RETURNING id
+                "#,
+            )
+            .bind(resolved_by)
+            .bind(resolution_note)
+            .bind(id)
+            .fetch_optional(&self.pool)
+            .await?;
+
+            if row.is_none() {
+                // Puede no existir o estar ya resuelto: no se pisa la resolución anterior.
+                let status: Option<ReportStatus> =
+                    sqlx::query_scalar("SELECT status FROM reports WHERE id = $1")
+                        .bind(id)
+                        .fetch_optional(&self.pool)
+                        .await?;
+                return match status {
+                    None => Ok(None),
+                    Some(_) => Err(anyhow!("Report already resolved")),
+                };
+            }
+            self.find_with_context(id).await
+        }
+
+        fn row_to_report(row: &sqlx::postgres::PgRow) -> Report {
+            Report {
+                id: row.get("id"),
+                reporter_id: row.get("reporter_id"),
+                target_type: row.get("target_type"),
+                thread_id: row.get("thread_id"),
+                post_id: row.get("post_id"),
+                reason: row.get("reason"),
+                status: row.get("status"),
+                resolved_by: row.get("resolved_by"),
+                resolution_note: row.get("resolution_note"),
+                resolved_at: row.get("resolved_at"),
+                created_at: row.get("created_at"),
+                updated_at: row.get("updated_at"),
+            }
+        }
+
+        fn row_to_report_with_context(row: &sqlx::postgres::PgRow) -> ReportWithContext {
+            ReportWithContext {
+                report: Self::row_to_report(row),
+                reporter_username: row.get("reporter_username"),
+                thread_title: row.get("thread_title"),
+                thread_slug: row.get("thread_slug"),
+                category_slug: row.get("category_slug"),
+                post_excerpt: row.get("post_excerpt"),
             }
         }
     }

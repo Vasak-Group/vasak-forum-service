@@ -52,9 +52,9 @@ where
             .map_err(|_| (StatusCode::UNAUTHORIZED, "Invalid user ID in token"))?;
 
         let user = user_service
-            .get_profile(user_id)
+            .get_active_profile(user_id)
             .await
-            .map_err(|_| (StatusCode::UNAUTHORIZED, "User not found"))?;
+            .map_err(|_| (StatusCode::UNAUTHORIZED, "User not found or deactivated"))?;
 
         if !user.is_email_verified {
             return Err((StatusCode::UNAUTHORIZED, "Email not verified"));
@@ -106,7 +106,7 @@ where
         };
 
         let user = if let Some(svc) = user_service {
-            match svc.get_profile(user_id).await {
+            match svc.get_active_profile(user_id).await {
                 Ok(u) if u.is_email_verified => Some(u),
                 _ => None,
             }

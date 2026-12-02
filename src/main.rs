@@ -8,7 +8,9 @@ mod domain;
 mod infrastructure;
 mod presentation;
 
-use application::services::{CategoryService, PostService, ThreadService, UserService};
+use application::services::{
+    CategoryService, PostService, ReportService, ThreadService, UserService,
+};
 use config::AppConfig;
 use infrastructure::auth::AuthService;
 use infrastructure::cache::create_cache;
@@ -46,6 +48,7 @@ async fn main() -> anyhow::Result<()> {
     let category_service = Arc::new(CategoryService::new(pool.clone(), cache.clone()));
     let thread_service = Arc::new(ThreadService::new(pool.clone(), cache.clone()));
     let post_service = Arc::new(PostService::new(pool.clone(), cache.clone()));
+    let report_service = Arc::new(ReportService::new(pool.clone()));
 
     // Create router
     let app = create_router(
@@ -54,6 +57,7 @@ async fn main() -> anyhow::Result<()> {
         category_service,
         thread_service,
         post_service,
+        report_service,
     );
     let app = apply_layers(app, &config);
 

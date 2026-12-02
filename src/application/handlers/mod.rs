@@ -1,4 +1,6 @@
-use crate::application::services::{CategoryService, PostService, ThreadService, UserService};
+use crate::application::services::{
+    CategoryService, PostService, ReportService, ThreadService, UserService,
+};
 use crate::domain::models::{SearchThreadsParams, *};
 use crate::presentation::extractors::AuthUser;
 use axum::http::header::CONTENT_TYPE;
@@ -19,6 +21,7 @@ pub struct AppState {
     pub category_service: Arc<CategoryService>,
     pub thread_service: Arc<ThreadService>,
     pub post_service: Arc<PostService>,
+    pub report_service: Arc<ReportService>,
 }
 
 fn json_response<T: Serialize>(status: StatusCode, value: T) -> Response {
@@ -35,6 +38,26 @@ fn status_response(status: StatusCode) -> Response {
         .status(status)
         .body(Body::empty())
         .unwrap()
+}
+
+fn server_error(error: anyhow::Error) -> Response {
+    tracing::error!(%error, "Error interno");
+    error_response(
+        StatusCode::INTERNAL_SERVER_ERROR,
+        "Internal error",
+        "INTERNAL_ERROR",
+    )
+}
+
+fn error_response(status: StatusCode, message: impl Into<String>, code: &str) -> Response {
+    axum::response::IntoResponse::into_response((
+        status,
+        Json(ErrorResponse {
+            error: message.into(),
+            code: code.to_string(),
+            details: None,
+        }),
+    ))
 }
 
 // Auth handlers
@@ -285,7 +308,11 @@ pub async fn list_categories(
     Query(params): Query<CategoryListParams>,
 ) -> Response {
     if params.with_stats.unwrap_or(false) {
-        match state.category_service.list_with_stats().await {
+        match state
+            .category_service
+            .list_with_stats(params.include_inactive.unwrap_or(false))
+            .await
+        {
             Ok(categories) => json_response(StatusCode::OK, categories),
             Err(e) => axum::response::IntoResponse::into_response((
                 StatusCode::INTERNAL_SERVER_ERROR,
@@ -443,7 +470,7 @@ pub async fn update_category(
             } else if msg.contains("not found") {
                 (StatusCode::NOT_FOUND, "NOT_FOUND")
             } else {
-                (StatusCode::BAD_REQUEST, "UPDATE_FAILED")
+                (StatusCode::INTERNAL_SERVER_ERROR, "UPDATE_FAILED")
             };
             axum::response::IntoResponse::into_response((
                 status,
@@ -778,7 +805,7 @@ pub async fn update_thread(
             } else if msg.contains("not found") {
                 (StatusCode::NOT_FOUND, "NOT_FOUND")
             } else {
-                (StatusCode::BAD_REQUEST, "UPDATE_FAILED")
+                (StatusCode::INTERNAL_SERVER_ERROR, "UPDATE_FAILED")
             };
             axum::response::IntoResponse::into_response((
                 status,
@@ -958,7 +985,7 @@ pub async fn update_post(
             } else if msg.contains("not found") {
                 (StatusCode::NOT_FOUND, "NOT_FOUND")
             } else {
-                (StatusCode::BAD_REQUEST, "UPDATE_FAILED")
+                (StatusCode::INTERNAL_SERVER_ERROR, "UPDATE_FAILED")
             };
             axum::response::IntoResponse::into_response((
                 status,
@@ -1100,6 +1127,230 @@ pub async fn delete_post(
     }
 }
 
+// Admin handlers
+#[utoipa::path(
+    get,
+    path = "/api/users",
+    params(
+        ("page" = Option<u32>, Query, description = "Page number"),
+        ("per_page" = Option<u32>, Query, description = "Items per page"),
+        ("role" = Option<UserRole>, Query, description = "Filter by role"),
+        ("is_active" = Option<bool>, Query, description = "Filter by active state")
+    ),
+    responses(
+        (status = 200, description = "Paginated users", body = PaginatedResponse<AdminUser>),
+        (status = 401, description = "Unauthorized", body = ErrorResponse),
+        (status = 403, description = "Forbidden", body = ErrorResponse)
+    ),
+    security(("bearer_auth" = [])),
+    tag = "admin"
+)]
+pub async fn list_users(
+    State(state): State<AppState>,
+    AuthUser(user): AuthUser,
+    Query(params): Query<AdminUserListParams>,
+) -> Response {
+    match state
+        .user_service
+        .list_users(
+            user.role,
+            &params.pagination(),
+            params.role,
+            params.is_active,
+        )
+        .await
+    {
+        Ok(users) => json_response(StatusCode::OK, users),
+        Err(e) => {
+            let msg = e.to_string();
+            if msg.contains("Insufficient") {
+                error_response(StatusCode::FORBIDDEN, msg, "FORBIDDEN")
+            } else {
+                server_error(e)
+            }
+        }
+    }
+}
+
+#[utoipa::path(
+    put,
+    path = "/api/users/{id}",
+    request_body = UpdateUserRequest,
+    responses(
+        (status = 200, description = "User updated", body = AdminUser),
+        (status = 400, description = "No fields to update", body = ErrorResponse),
+        (status = 401, description = "Unauthorized", body = ErrorResponse),
+        (status = 403, description = "Forbidden", body = ErrorResponse),
+        (status = 404, description = "User not found", body = ErrorResponse)
+    ),
+    security(("bearer_auth" = [])),
+    tag = "admin"
+)]
+pub async fn update_user(
+    State(state): State<AppState>,
+    AuthUser(user): AuthUser,
+    Path(id): Path<Uuid>,
+    Json(req): Json<UpdateUserRequest>,
+) -> Response {
+    match state
+        .user_service
+        .update_user(user.id, id, user.role, req)
+        .await
+    {
+        Ok(updated) => json_response(StatusCode::OK, updated),
+        Err(e) => {
+            let msg = e.to_string();
+            if msg.contains("Insufficient") {
+                error_response(StatusCode::FORBIDDEN, msg, "FORBIDDEN")
+            } else if msg.contains("not found") {
+                error_response(StatusCode::NOT_FOUND, msg, "NOT_FOUND")
+            } else if msg.contains("No fields") {
+                error_response(StatusCode::BAD_REQUEST, msg, "INVALID_REQUEST")
+            } else {
+                server_error(e)
+            }
+        }
+    }
+}
+
+#[utoipa::path(
+    post,
+    path = "/api/reports",
+    request_body = CreateReportRequest,
+    responses(
+        (status = 201, description = "Report created", body = Report),
+        (status = 400, description = "Validation error", body = ErrorResponse),
+        (status = 401, description = "Unauthorized", body = ErrorResponse),
+        (status = 404, description = "Target not found", body = ErrorResponse),
+        (status = 409, description = "Report already exists", body = ErrorResponse)
+    ),
+    security(("bearer_auth" = [])),
+    tag = "reports"
+)]
+pub async fn create_report(
+    State(state): State<AppState>,
+    AuthUser(user): AuthUser,
+    Json(req): Json<CreateReportRequest>,
+) -> Response {
+    if let Err(e) = req.validate() {
+        return axum::response::IntoResponse::into_response((
+            StatusCode::BAD_REQUEST,
+            Json(ErrorResponse {
+                error: "Validation failed".to_string(),
+                code: "VALIDATION_ERROR".to_string(),
+                details: Some(serde_json::to_value(e).unwrap()),
+            }),
+        ));
+    }
+
+    match state.report_service.create(user.id, req).await {
+        Ok(report) => json_response(StatusCode::CREATED, report),
+        Err(e) => {
+            let msg = e.to_string();
+            if msg.contains("already exists") {
+                error_response(StatusCode::CONFLICT, msg, "REPORT_EXISTS")
+            } else if msg.contains("not found") {
+                error_response(StatusCode::NOT_FOUND, msg, "NOT_FOUND")
+            } else if msg.contains("Reason") {
+                error_response(StatusCode::BAD_REQUEST, msg, "INVALID_REASON")
+            } else {
+                server_error(e)
+            }
+        }
+    }
+}
+
+#[utoipa::path(
+    get,
+    path = "/api/reports",
+    params(
+        ("status" = Option<ReportStatus>, Query, description = "Filter by status"),
+        ("page" = Option<u32>, Query, description = "Page number"),
+        ("per_page" = Option<u32>, Query, description = "Items per page")
+    ),
+    responses(
+        (status = 200, description = "Paginated reports", body = PaginatedResponse<ReportWithContext>),
+        (status = 401, description = "Unauthorized", body = ErrorResponse),
+        (status = 403, description = "Forbidden", body = ErrorResponse)
+    ),
+    security(("bearer_auth" = [])),
+    tag = "reports"
+)]
+pub async fn list_reports(
+    State(state): State<AppState>,
+    AuthUser(user): AuthUser,
+    Query(params): Query<ReportListParams>,
+) -> Response {
+    match state
+        .report_service
+        .list(user.role, params.status, &params.pagination())
+        .await
+    {
+        Ok(reports) => json_response(StatusCode::OK, reports),
+        Err(e) => {
+            let msg = e.to_string();
+            if msg.contains("Insufficient") {
+                error_response(StatusCode::FORBIDDEN, msg, "FORBIDDEN")
+            } else {
+                server_error(e)
+            }
+        }
+    }
+}
+
+#[utoipa::path(
+    put,
+    path = "/api/reports/{id}/resolve",
+    request_body = ResolveReportRequest,
+    responses(
+        (status = 200, description = "Report resolved", body = ReportWithContext),
+        (status = 400, description = "Validation error", body = ErrorResponse),
+        (status = 401, description = "Unauthorized", body = ErrorResponse),
+        (status = 403, description = "Forbidden", body = ErrorResponse),
+        (status = 404, description = "Report not found", body = ErrorResponse),
+        (status = 409, description = "Report already resolved", body = ErrorResponse)
+    ),
+    security(("bearer_auth" = [])),
+    tag = "reports"
+)]
+pub async fn resolve_report(
+    State(state): State<AppState>,
+    AuthUser(user): AuthUser,
+    Path(id): Path<Uuid>,
+    Json(req): Json<ResolveReportRequest>,
+) -> Response {
+    if let Err(e) = req.validate() {
+        return axum::response::IntoResponse::into_response((
+            StatusCode::BAD_REQUEST,
+            Json(ErrorResponse {
+                error: "Validation failed".to_string(),
+                code: "VALIDATION_ERROR".to_string(),
+                details: Some(serde_json::to_value(e).unwrap()),
+            }),
+        ));
+    }
+
+    match state
+        .report_service
+        .resolve(id, user.id, user.role, req)
+        .await
+    {
+        Ok(report) => json_response(StatusCode::OK, report),
+        Err(e) => {
+            let msg = e.to_string();
+            if msg.contains("Insufficient") {
+                error_response(StatusCode::FORBIDDEN, msg, "FORBIDDEN")
+            } else if msg.contains("already resolved") {
+                error_response(StatusCode::CONFLICT, msg, "REPORT_ALREADY_RESOLVED")
+            } else if msg.contains("not found") {
+                error_response(StatusCode::NOT_FOUND, msg, "NOT_FOUND")
+            } else {
+                server_error(e)
+            }
+        }
+    }
+}
+
 // Additional DTOs for handlers
 use serde::Deserialize;
 use utoipa::ToSchema;
@@ -1131,4 +1382,37 @@ pub struct CategoryListParams {
 pub struct ThreadListParams {
     pub category_id: Option<Uuid>,
     pub sort: Option<String>,
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct AdminUserListParams {
+    pub page: Option<u32>,
+    pub per_page: Option<u32>,
+    pub role: Option<UserRole>,
+    pub is_active: Option<bool>,
+}
+
+impl AdminUserListParams {
+    fn pagination(&self) -> PaginationParams {
+        PaginationParams {
+            page: self.page,
+            per_page: self.per_page,
+        }
+    }
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct ReportListParams {
+    pub status: Option<ReportStatus>,
+    pub page: Option<u32>,
+    pub per_page: Option<u32>,
+}
+
+impl ReportListParams {
+    fn pagination(&self) -> PaginationParams {
+        PaginationParams {
+            page: self.page,
+            per_page: self.per_page,
+        }
+    }
 }

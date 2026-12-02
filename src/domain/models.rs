@@ -38,6 +38,22 @@ impl Default for UserRole {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, sqlx::Type, ToSchema)]
+#[serde(rename_all = "lowercase")]
+#[sqlx(type_name = "report_target", rename_all = "lowercase")]
+pub enum ReportTarget {
+    Thread,
+    Post,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, sqlx::Type, ToSchema)]
+#[serde(rename_all = "lowercase")]
+#[sqlx(type_name = "report_status", rename_all = "lowercase")]
+pub enum ReportStatus {
+    Pending,
+    Resolved,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, FromRow, ToSchema)]
 pub struct Category {
     pub id: Uuid,
@@ -101,6 +117,34 @@ pub struct PostWithAuthor {
     pub author_display_name: Option<String>,
     pub author_avatar_url: Option<String>,
     pub author_role: UserRole,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, FromRow, ToSchema)]
+pub struct Report {
+    pub id: Uuid,
+    pub reporter_id: Uuid,
+    pub target_type: ReportTarget,
+    pub thread_id: Uuid,
+    pub post_id: Option<Uuid>,
+    pub reason: String,
+    pub status: ReportStatus,
+    pub resolved_by: Option<Uuid>,
+    pub resolution_note: Option<String>,
+    pub resolved_at: Option<DateTime<Utc>>,
+    pub created_at: DateTime<Utc>,
+    pub updated_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, FromRow, ToSchema)]
+pub struct ReportWithContext {
+    #[sqlx(flatten)]
+    #[serde(flatten)]
+    pub report: Report,
+    pub reporter_username: String,
+    pub thread_title: String,
+    pub thread_slug: String,
+    pub category_slug: String,
+    pub post_excerpt: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
@@ -169,6 +213,26 @@ pub struct UpdateCategoryRequest {
     pub color: Option<String>,
     pub sort_order: Option<i32>,
     pub is_active: Option<bool>,
+}
+
+#[derive(Debug, Deserialize, Validate, ToSchema)]
+pub struct UpdateUserRequest {
+    pub role: Option<UserRole>,
+    pub is_active: Option<bool>,
+}
+
+#[derive(Debug, Deserialize, Validate, ToSchema)]
+pub struct CreateReportRequest {
+    pub target_type: ReportTarget,
+    pub target_id: Uuid,
+    #[validate(length(min = 1, max = 500, message = "Reason must be 1-500 characters"))]
+    pub reason: String,
+}
+
+#[derive(Debug, Deserialize, Validate, ToSchema)]
+pub struct ResolveReportRequest {
+    #[validate(length(max = 500, message = "Resolution note too long"))]
+    pub resolution_note: Option<String>,
 }
 
 #[derive(Debug, Deserialize, Validate, ToSchema)]
@@ -253,6 +317,37 @@ pub struct UserProfile {
     pub role: UserRole,
     pub is_email_verified: bool,
     pub created_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+pub struct AdminUser {
+    pub id: Uuid,
+    pub email: String,
+    pub username: String,
+    pub display_name: Option<String>,
+    pub avatar_url: Option<String>,
+    pub bio: Option<String>,
+    pub role: UserRole,
+    pub is_email_verified: bool,
+    pub is_active: bool,
+    pub created_at: DateTime<Utc>,
+}
+
+impl From<User> for AdminUser {
+    fn from(user: User) -> Self {
+        Self {
+            id: user.id,
+            email: user.email,
+            username: user.username,
+            display_name: user.display_name,
+            avatar_url: user.avatar_url,
+            bio: user.bio,
+            role: user.role,
+            is_email_verified: user.is_email_verified,
+            is_active: user.is_active,
+            created_at: user.created_at,
+        }
+    }
 }
 
 impl From<User> for UserProfile {
@@ -432,5 +527,118 @@ mod tests {
         assert_eq!(json["content"], "Respuesta");
         assert_eq!(json["author_role"], "user");
         assert!(json.get("post").is_none());
+    }
+
+    fn usuario_de_prueba() -> User {
+        let now = Utc::now();
+        User {
+            id: Uuid::new_v4(),
+            email: "qa@example.com".to_string(),
+            username: "qa".to_string(),
+            password_hash: "hash".to_string(),
+            display_name: None,
+            avatar_url: None,
+            bio: None,
+            role: UserRole::Admin,
+            is_email_verified: true,
+            is_active: false,
+            last_login_at: None,
+            created_at: now,
+            updated_at: now,
+        }
+    }
+
+    #[test]
+    fn un_motivo_de_reporte_vacio_o_mayor_a_500_caracteres_se_rechaza() {
+        let objetivo = Uuid::new_v4();
+        for motivo in ["", &"x".repeat(501)] {
+            let req = CreateReportRequest {
+                target_type: ReportTarget::Thread,
+                target_id: objetivo,
+                reason: motivo.to_string(),
+            };
+            assert!(req.validate().is_err(), "motivo rechazado: {motivo:?}");
+        }
+
+        let valido = CreateReportRequest {
+            target_type: ReportTarget::Thread,
+            target_id: objetivo,
+            reason: "x".repeat(500),
+        };
+        assert!(valido.validate().is_ok());
+    }
+
+    #[test]
+    fn una_nota_de_resolucion_mayor_a_500_caracteres_se_rechaza() {
+        assert!(ResolveReportRequest {
+            resolution_note: Some("x".repeat(500)),
+        }
+        .validate()
+        .is_ok());
+        assert!(ResolveReportRequest {
+            resolution_note: Some("x".repeat(501)),
+        }
+        .validate()
+        .is_err());
+        assert!(ResolveReportRequest {
+            resolution_note: None,
+        }
+        .validate()
+        .is_ok());
+    }
+
+    #[test]
+    fn el_perfil_publico_no_revela_el_estado_activo_y_el_admin_si() {
+        let user = usuario_de_prueba();
+        let publico = serde_json::to_value(UserProfile::from(user.clone())).unwrap();
+        let admin = serde_json::to_value(AdminUser::from(user)).unwrap();
+
+        assert!(publico.get("is_active").is_none());
+        assert_eq!(admin["is_active"], false);
+        assert_eq!(admin["role"], "admin");
+    }
+
+    #[test]
+    fn los_reportes_usan_minusculas_y_se_aplanan() {
+        assert_eq!(
+            serde_json::to_string(&ReportTarget::Thread).unwrap(),
+            "\"thread\""
+        );
+        assert_eq!(
+            serde_json::to_string(&ReportTarget::Post).unwrap(),
+            "\"post\""
+        );
+        assert_eq!(
+            serde_json::from_str::<ReportStatus>("\"resolved\"").unwrap(),
+            ReportStatus::Resolved
+        );
+
+        let now = Utc::now();
+        let report = ReportWithContext {
+            report: Report {
+                id: Uuid::new_v4(),
+                reporter_id: Uuid::new_v4(),
+                target_type: ReportTarget::Post,
+                thread_id: Uuid::new_v4(),
+                post_id: Some(Uuid::new_v4()),
+                reason: "Spam".to_string(),
+                status: ReportStatus::Pending,
+                resolved_by: None,
+                resolution_note: None,
+                resolved_at: None,
+                created_at: now,
+                updated_at: now,
+            },
+            reporter_username: "pato".to_string(),
+            thread_title: "Hola".to_string(),
+            thread_slug: "hola".to_string(),
+            category_slug: "general".to_string(),
+            post_excerpt: None,
+        };
+
+        let json = serde_json::to_value(&report).unwrap();
+        assert_eq!(json["target_type"], "post");
+        assert_eq!(json["thread_slug"], "hola");
+        assert!(json.get("report").is_none());
     }
 }
