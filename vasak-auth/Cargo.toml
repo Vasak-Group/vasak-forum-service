@@ -1,0 +1,42 @@
+[package]
+name = "vasak-auth"
+version = "0.1.0"
+edition = "2021"
+description = "VasakOS Authentication & User Management - shared library"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/Vasak-Group/vasak-forum-service"
+
+[dependencies]
+# Core
+anyhow = "1.0"
+async-trait = "0.1"
+chrono = { version = "0.4", features = ["serde"] }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+thiserror = "1.0"
+uuid = { version = "1.8", features = ["v4", "serde"] }
+bigdecimal = { version = "0.4", features = ["serde"] }
+validator = { version = "0.16", features = ["derive"] }
+rand = "0.8"
+tokio = { version = "1.38", features = ["full", "macros", "rt-multi-thread", "time"] }
+
+# Database
+sqlx = { version = "0.8", features = ["runtime-tokio-rustls", "postgres", "uuid", "chrono", "json", "macros", "bigdecimal"] }
+
+# Config
+config = { version = "0.14", features = ["toml"] }
+figment = { version = "0.10", features = ["toml", "env"] }
+
+# Auth
+jsonwebtoken = { version = "10.3", features = ["rust_crypto"] }
+argon2 = { version = "0.5", features = ["std"] }
+
+# Local crates
+vasak-gamification = { path = "../vasak-gamification" }
+
+# Observability
+tracing = "0.1"
+
+[dev-dependencies]
+sqlx = { version = "0.8", features = ["runtime-tokio-rustls", "postgres", "uuid", "chrono", "json", "macros", "migrate", "bigdecimal"] }
+tempfile = "3.27"

@@ -5109,6 +5109,31 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ba73ea9cf16a25df0c8caa16c51acb937d5712a8429db78a3ee29d5dcacd3a65"
 
 [[package]]
+name = "vasak-auth"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "argon2",
+ "async-trait",
+ "bigdecimal",
+ "chrono",
+ "config",
+ "figment",
+ "jsonwebtoken",
+ "rand 0.8.8",
+ "serde",
+ "serde_json",
+ "sqlx",
+ "tempfile",
+ "thiserror 1.0.69",
+ "tokio",
+ "tracing",
+ "uuid",
+ "validator",
+ "vasak-gamification",
+]
+
+[[package]]
 name = "vasak-gamification"
 version = "0.1.0"
 dependencies = [

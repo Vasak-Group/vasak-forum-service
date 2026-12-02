@@ -14,6 +14,9 @@ pub mod engine;
 pub mod events;
 pub mod repository;
 
+// Re-export core types for downstream crates
+pub use crate::events::GamificationEvent;
+
 /// Prelude for convenient imports
 pub mod prelude {
     pub use crate::config::load_config;
