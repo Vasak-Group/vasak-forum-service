@@ -659,7 +659,7 @@ pub async fn list_threads(
 ) -> Response {
     match state
         .thread_service
-        .list(params.category_id, &pagination, params.sort.as_deref())
+        .list(params.category_id, &pagination, params.sort.as_deref(), params.thread_type, params.prefix_id)
         .await
     {
         Ok(response) => json_response(StatusCode::OK, response),
@@ -909,8 +909,9 @@ pub async fn list_posts(
     State(state): State<AppState>,
     Path(thread_id): Path<Uuid>,
     Query(pagination): Query<PaginationParams>,
+    AuthUser(user): AuthUser,
 ) -> Response {
-    match state.post_service.list(thread_id, &pagination).await {
+    match state.post_service.list(thread_id, &pagination, Some(user.id)).await {
         Ok(response) => json_response(StatusCode::OK, response),
         Err(e) => axum::response::IntoResponse::into_response((
             StatusCode::INTERNAL_SERVER_ERROR,
@@ -1414,6 +1415,9 @@ pub struct CategoryListParams {
 pub struct ThreadListParams {
     pub category_id: Option<Uuid>,
     pub sort: Option<String>,
+    // Phase 1: Filter by thread type and prefix
+    pub thread_type: Option<ThreadType>,
+    pub prefix_id: Option<Uuid>,
 }
 
 #[derive(Debug, Deserialize, ToSchema)]
