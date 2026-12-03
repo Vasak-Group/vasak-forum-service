@@ -239,6 +239,138 @@ pub mod repositories {
             Ok(())
         }
 
+        pub async fn get_gamification_profile(&self, id: Uuid) -> Result<Option<crate::domain::models::GamificationProfile>> {
+            // Get base user data with gamification fields
+            let user_row = sqlx::query(
+                "SELECT id, total_xp, current_level, streak_days, last_activity_at, last_login_at FROM users WHERE id = $1"
+            )
+            .bind(id)
+            .fetch_optional(&self.pool)
+            .await?;
+
+            let Some(user_row) = user_row else {
+                return Ok(None);
+            };
+
+            let user_id: Uuid = user_row.get("id");
+            let total_xp: i64 = user_row.get("total_xp");
+            let current_level: i32 = user_row.get("current_level");
+            let streak_days: i32 = user_row.get("streak_days");
+            let last_activity_at: Option<DateTime<Utc>> = user_row.get("last_activity_at");
+            let last_login_at: Option<DateTime<Utc>> = user_row.get("last_login_at");
+
+            // Get gamification rank
+            let gamification_rank = sqlx::query(
+                r#"
+                SELECT name, min_level, max_level, icon, color
+                FROM gamification_ranks
+                WHERE min_level <= $1
+                ORDER BY min_level DESC
+                LIMIT 1
+                "#,
+            )
+            .bind(current_level)
+            .fetch_optional(&self.pool)
+            .await?
+            .map(|row| crate::domain::models::GamificationRankInfo {
+                name: row.get("name"),
+                min_level: row.get("min_level"),
+                max_level: row.get("max_level"),
+                icon: row.get("icon"),
+                color: row.get("color"),
+            });
+
+            // Get special ranks
+            let special_ranks_rows = sqlx::query(
+                r#"
+                SELECT sr.name, sr.description, sr.icon, sr.color, usr.granted_at
+                FROM user_special_ranks usr
+                JOIN special_ranks sr ON usr.special_rank_id = sr.id
+                WHERE usr.user_id = $1
+                ORDER BY sr.sort_order
+                "#,
+            )
+            .bind(user_id)
+            .fetch_all(&self.pool)
+            .await?;
+
+            let special_ranks = special_ranks_rows
+                .iter()
+                .map(|row| crate::domain::models::SpecialRankInfo {
+                    name: row.get("name"),
+                    description: row.get("description"),
+                    icon: row.get("icon"),
+                    color: row.get("color"),
+                    granted_at: row.get("granted_at"),
+                })
+                .collect();
+
+            // Get recent achievements (up to 5)
+            let achievement_rows = sqlx::query(
+                r#"
+                SELECT a.id, a.name, a.description, a.icon_url, ua.current_tier as tier, a.xp_reward, 
+                       CASE 
+                           WHEN ua.current_tier = 3 THEN ua.gold_unlocked_at
+                           WHEN ua.current_tier = 2 THEN ua.silver_unlocked_at
+                           WHEN ua.current_tier = 1 THEN ua.bronze_unlocked_at
+                       END as unlocked_at
+                FROM user_achievements ua
+                JOIN achievements a ON ua.achievement_id = a.id
+                WHERE ua.user_id = $1 AND ua.current_tier > 0
+                ORDER BY unlocked_at DESC NULLS LAST, a.sort_order
+                LIMIT 5
+                "#,
+            )
+            .bind(user_id)
+            .fetch_all(&self.pool)
+            .await?;
+
+            let recent_achievements = achievement_rows
+                .iter()
+                .filter_map(|row| {
+                    let unlocked_at: Option<DateTime<Utc>> = row.get("unlocked_at");
+                    unlocked_at.map(|unlocked_at| crate::domain::models::AchievementInfo {
+                        id: row.get("id"),
+                        name: row.get("name"),
+                        description: row.get("description"),
+                        icon_url: row.get("icon_url"),
+                        tier: row.get("tier"),
+                        xp_reward: row.get("xp_reward"),
+                        unlocked_at,
+                    })
+                })
+                .collect();
+
+            // Calculate XP to next level using the same formula as vasak-gamification
+            let xp_to_next_level = {
+                let level = current_level as i64;
+                let mut total = 0i64;
+                for l in 1..=level {
+                    let block = (l - 1) / 10;
+                    let xp_per_level = 100 + block * 100;
+                    total += xp_per_level;
+                }
+                let next_level_total = total + {
+                    let block = level / 10;
+                    100 + block * 100
+                };
+                (next_level_total - total_xp).max(0)
+            };
+
+            Ok(Some(crate::domain::models::GamificationProfile {
+                user_id,
+                total_xp,
+                current_level,
+                xp_to_next_level,
+                streak_days,
+                last_activity_at,
+                last_login_at,
+                gamification_rank,
+                special_ranks,
+                recent_achievements,
+            }))
+        }
+
         fn row_to_user(row: &sqlx::postgres::PgRow) -> User {
             User {
                 id: row.get("id"),
@@ -254,6 +386,10 @@ pub mod repositories {
                 last_login_at: row.get("last_login_at"),
                 created_at: row.get("created_at"),
                 updated_at: row.get("updated_at"),
+                total_xp: row.get("total_xp"),
+                current_level: row.get("current_level"),
+                streak_days: row.get("streak_days"),
+                last_activity_at: row.get("last_activity_at"),
             }
         }
     }

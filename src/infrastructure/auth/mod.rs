@@ -151,6 +151,10 @@ mod tests {
             last_login_at: None,
             created_at: Utc::now(),
             updated_at: Utc::now(),
+            total_xp: 0,
+            current_level: 1,
+            streak_days: 0,
+            last_activity_at: None,
         }
     }
 

@@ -16,7 +16,7 @@ use vasak_gamification::engine::GamificationEngine;
         list_categories, create_category, get_category, update_category, delete_category,
         list_threads, create_thread, get_thread, get_thread_by_slug, update_thread, delete_thread,
         list_posts, create_post, update_post, mark_solution, unmark_solution, delete_post,
-        list_users, update_user, create_report, list_reports, resolve_report
+        list_users, update_user, get_gamification_profile, create_report, list_reports, resolve_report
     ),
     components(
         schemas(
@@ -52,6 +52,10 @@ use vasak_gamification::engine::GamificationEngine;
             crate::domain::models::ErrorResponse,
             crate::domain::models::MessageResponse,
             crate::domain::models::UserRole,
+            crate::domain::models::GamificationProfile,
+            crate::domain::models::GamificationRankInfo,
+            crate::domain::models::SpecialRankInfo,
+            crate::domain::models::AchievementInfo,
             crate::application::handlers::UpdateProfileRequest,
             crate::application::handlers::ChangePasswordRequest,
         )
@@ -123,7 +127,8 @@ pub fn create_router(
 
     let user_routes = Router::new()
         .route("/", get(list_users))
-        .route("/:id", put(update_user));
+        .route("/:id", put(update_user))
+        .route("/:id/gamification", get(get_gamification_profile));
 
     let report_routes = Router::new()
         .route("/", get(list_reports))

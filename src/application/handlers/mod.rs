@@ -192,6 +192,38 @@ pub async fn me(AuthUser(user): AuthUser) -> Response {
 }
 
 #[utoipa::path(
+    get,
+    path = "/api/users/{id}/gamification",
+    responses(
+        (status = 200, description = "User gamification profile", body = GamificationProfile),
+        (status = 404, description = "User not found", body = ErrorResponse)
+    ),
+    tag = "users"
+)]
+pub async fn get_gamification_profile(
+    State(state): State<AppState>,
+    Path(id): Path<Uuid>,
+) -> Response {
+    match state.user_service.get_gamification_profile(id).await {
+        Ok(profile) => json_response(StatusCode::OK, profile),
+        Err(e) => {
+            if e.to_string().contains("not found") {
+                axum::response::IntoResponse::into_response((
+                    StatusCode::NOT_FOUND,
+                    Json(ErrorResponse {
+                        error: "User not found".to_string(),
+                        code: "NOT_FOUND".to_string(),
+                        details: None,
+                    }),
+                ))
+            } else {
+                server_error(e)
+            }
+        }
+    }
+}
+
+#[utoipa::path(
     put,
     path = "/api/auth/me",
     request_body = UpdateProfileRequest,
