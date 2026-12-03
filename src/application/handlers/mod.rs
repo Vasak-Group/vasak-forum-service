@@ -1,5 +1,5 @@
 use crate::application::services::{
-    CategoryService, PostService, ReportService, ThreadService, UserService,
+    CategoryService, NotificationService, PostService, ReactionService, ReportService, ThreadService, UserService, WatchService,
 };
 use crate::domain::models::{SearchThreadsParams, *};
 use crate::presentation::extractors::AuthUser;
@@ -22,6 +22,9 @@ pub struct AppState {
     pub thread_service: Arc<ThreadService>,
     pub post_service: Arc<PostService>,
     pub report_service: Arc<ReportService>,
+    pub reaction_service: Arc<ReactionService>,
+    pub notification_service: Arc<NotificationService>,
+    pub watch_service: Arc<WatchService>,
 }
 
 fn json_response<T: Serialize>(status: StatusCode, value: T) -> Response {
@@ -1384,6 +1387,295 @@ pub async fn resolve_report(
     }
 }
 
+// Reaction handlers
+#[utoipa::path(
+    post,
+    path = "/api/posts/{post_id}/reactions",
+    request_body = AddReactionRequest,
+    responses(
+        (status = 200, description = "Reaction toggled", body = ReactionCountsResponse),
+        (status = 401, description = "Unauthorized", body = ErrorResponse),
+        (status = 404, description = "Post not found", body = ErrorResponse)
+    ),
+    security(("bearer_auth" = [])),
+    tag = "reactions"
+)]
+pub async fn add_post_reaction(
+    State(state): State<AppState>,
+    AuthUser(user): AuthUser,
+    Path(post_id): Path<Uuid>,
+    Json(req): Json<AddReactionRequest>,
+) -> Response {
+    if let Err(e) = req.validate() {
+        return axum::response::IntoResponse::into_response((
+            StatusCode::BAD_REQUEST,
+            Json(ErrorResponse {
+                error: "Validation failed".to_string(),
+                code: "VALIDATION_ERROR".to_string(),
+                details: Some(serde_json::to_value(e).unwrap()),
+            }),
+        ));
+    }
+
+    match state.reaction_service.add_post_reaction(post_id, user.id, req.reaction_type).await {
+        Ok(response) => json_response(StatusCode::OK, response),
+        Err(e) => server_error(e),
+    }
+}
+
+#[utoipa::path(
+    post,
+    path = "/api/threads/{thread_id}/reactions",
+    request_body = AddThreadReactionRequest,
+    responses(
+        (status = 200, description = "Thread reaction toggled", body = ReactionCountsResponse),
+        (status = 401, description = "Unauthorized", body = ErrorResponse),
+        (status = 404, description = "Thread not found", body = ErrorResponse)
+    ),
+    security(("bearer_auth" = [])),
+    tag = "reactions"
+)]
+pub async fn add_thread_reaction(
+    State(state): State<AppState>,
+    AuthUser(user): AuthUser,
+    Path(thread_id): Path<Uuid>,
+    Json(req): Json<AddThreadReactionRequest>,
+) -> Response {
+    if let Err(e) = req.validate() {
+        return axum::response::IntoResponse::into_response((
+            StatusCode::BAD_REQUEST,
+            Json(ErrorResponse {
+                error: "Validation failed".to_string(),
+                code: "VALIDATION_ERROR".to_string(),
+                details: Some(serde_json::to_value(e).unwrap()),
+            }),
+        ));
+    }
+
+    match state.reaction_service.add_thread_reaction(thread_id, user.id, req.reaction_type).await {
+        Ok(response) => json_response(StatusCode::OK, response),
+        Err(e) => server_error(e),
+    }
+}
+
+// Notification handlers
+#[utoipa::path(
+    get,
+    path = "/api/notifications",
+    params(
+        ("page" = Option<u32>, Query, description = "Page number"),
+        ("per_page" = Option<u32>, Query, description = "Items per page"),
+        ("unread_only" = Option<bool>, Query, description = "Only unread notifications")
+    ),
+    responses(
+        (status = 200, description = "Paginated notifications", body = PaginatedResponse<Notification>),
+        (status = 401, description = "Unauthorized", body = ErrorResponse)
+    ),
+    security(("bearer_auth" = [])),
+    tag = "notifications"
+)]
+pub async fn list_notifications(
+    State(state): State<AppState>,
+    AuthUser(user): AuthUser,
+    Query(params): Query<NotificationListParams>,
+) -> Response {
+    let pagination = PaginationParams {
+        page: params.page,
+        per_page: params.per_page,
+    };
+    match state.notification_service.list(user.id, &pagination, params.unread_only.unwrap_or(false)).await {
+        Ok(response) => json_response(StatusCode::OK, response),
+        Err(e) => server_error(e),
+    }
+}
+
+#[utoipa::path(
+    get,
+    path = "/api/notifications/summary",
+    responses(
+        (status = 200, description = "Notifications summary with unread count", body = NotificationsSummaryResponse),
+        (status = 401, description = "Unauthorized", body = ErrorResponse)
+    ),
+    security(("bearer_auth" = [])),
+    tag = "notifications"
+)]
+pub async fn get_notifications_summary(
+    State(state): State<AppState>,
+    AuthUser(user): AuthUser,
+) -> Response {
+    match state.notification_service.get_unread_count_summary(user.id).await {
+        Ok(response) => json_response(StatusCode::OK, response),
+        Err(e) => server_error(e),
+    }
+}
+
+#[utoipa::path(
+    put,
+    path = "/api/notifications/{id}/read",
+    responses(
+        (status = 200, description = "Notification marked as read"),
+        (status = 401, description = "Unauthorized", body = ErrorResponse),
+        (status = 404, description = "Notification not found", body = ErrorResponse)
+    ),
+    security(("bearer_auth" = [])),
+    tag = "notifications"
+)]
+pub async fn mark_notification_read(
+    State(state): State<AppState>,
+    AuthUser(user): AuthUser,
+    Path(id): Path<Uuid>,
+) -> Response {
+    match state.notification_service.mark_as_read(id, user.id).await {
+        Ok(_) => status_response(StatusCode::OK),
+        Err(e) => server_error(e),
+    }
+}
+
+#[utoipa::path(
+    put,
+    path = "/api/notifications/read",
+    request_body = MarkNotificationsReadRequest,
+    responses(
+        (status = 200, description = "Notifications marked as read"),
+        (status = 401, description = "Unauthorized", body = ErrorResponse)
+    ),
+    security(("bearer_auth" = [])),
+    tag = "notifications
+")]
+pub async fn mark_notifications_read(
+    State(state): State<AppState>,
+    AuthUser(user): AuthUser,
+    Json(req): Json<MarkNotificationsReadRequest>,
+) -> Response {
+    if let Err(e) = req.validate() {
+        return axum::response::IntoResponse::into_response((
+            StatusCode::BAD_REQUEST,
+            Json(ErrorResponse {
+                error: "Validation failed".to_string(),
+                code: "VALIDATION_ERROR".to_string(),
+                details: Some(serde_json::to_value(e).unwrap()),
+            }),
+        ));
+    }
+    match state.notification_service.mark_multiple_as_read(&req.notification_ids, user.id).await {
+        Ok(_) => status_response(StatusCode::OK),
+        Err(e) => server_error(e),
+    }
+}
+
+// Watch handlers
+#[utoipa::path(
+    post,
+    path = "/api/threads/{thread_id}/watch",
+    responses(
+        (status = 200, description = "Thread watched", body = ThreadWatch),
+        (status = 401, description = "Unauthorized", body = ErrorResponse),
+        (status = 404, description = "Thread not found", body = ErrorResponse)
+    ),
+    security(("bearer_auth" = [])),
+    tag = "watches"
+)]
+pub async fn watch_thread(
+    State(state): State<AppState>,
+    AuthUser(user): AuthUser,
+    Path(thread_id): Path<Uuid>,
+) -> Response {
+    match state.watch_service.watch_thread(thread_id, user.id).await {
+        Ok(watch) => json_response(StatusCode::OK, watch),
+        Err(e) => server_error(e),
+    }
+}
+
+#[utoipa::path(
+    delete,
+    path = "/api/threads/{thread_id}/watch",
+    responses(
+        (status = 204, description = "Thread unwatched"),
+        (status = 401, description = "Unauthorized", body = ErrorResponse),
+        (status = 404, description = "Thread not found", body = ErrorResponse)
+    ),
+    security(("bearer_auth" = [])),
+    tag = "watches
+")]
+pub async fn unwatch_thread(
+    State(state): State<AppState>,
+    AuthUser(user): AuthUser,
+    Path(thread_id): Path<Uuid>,
+) -> Response {
+    match state.watch_service.unwatch_thread(thread_id, user.id).await {
+        Ok(_) => status_response(StatusCode::NO_CONTENT),
+        Err(e) => server_error(e),
+    }
+}
+
+#[utoipa::path(
+    get,
+    path = "/api/threads/{thread_id}/watch",
+    responses(
+        (status = 200, description = "Watch status", body = serde_json::Value),
+        (status = 401, description = "Unauthorized", body = ErrorResponse)
+    ),
+    security(("bearer_auth" = [])),
+    tag = "watches"
+)]
+pub async fn get_thread_watch_status(
+    State(state): State<AppState>,
+    AuthUser(user): AuthUser,
+    Path(thread_id): Path<Uuid>,
+) -> Response {
+    match state.watch_service.is_watching_thread(thread_id, user.id).await {
+        Ok(is_watching) => json_response(StatusCode::OK, serde_json::json!({ "is_watching": is_watching })),
+        Err(e) => server_error(e),
+    }
+}
+
+#[utoipa::path(
+    post,
+    path = "/api/users/{user_id}/watch",
+    responses(
+        (status = 200, description = "User watched", body = UserWatch),
+        (status = 401, description = "Unauthorized", body = ErrorResponse),
+        (status = 404, description = "User not found", body = ErrorResponse)
+    ),
+    security(("bearer_auth" = [])),
+    tag = "watches
+")]
+pub async fn watch_user(
+    State(state): State<AppState>,
+    AuthUser(user): AuthUser,
+    Path(user_id): Path<Uuid>,
+) -> Response {
+    if user.id == user_id {
+        return error_response(StatusCode::BAD_REQUEST, "Cannot watch yourself", "SELF_WATCH");
+    }
+    match state.watch_service.watch_user(user.id, user_id).await {
+        Ok(watch) => json_response(StatusCode::OK, watch),
+        Err(e) => server_error(e),
+    }
+}
+
+#[utoipa::path(
+    delete,
+    path = "/api/users/{user_id}/watch",
+    responses(
+        (status = 204, description = "User unwatched"),
+        (status = 401, description = "Unauthorized", body = ErrorResponse),
+        (status = 404, description = "User not found", body = ErrorResponse)
+    ),
+    security(("bearer_auth" = [])),
+    tag = "watches
+")]
+pub async fn unwatch_user(
+    State(state): State<AppState>,
+    AuthUser(user): AuthUser,
+    Path(user_id): Path<Uuid>,
+) -> Response {
+    match state.watch_service.unwatch_user(user.id, user_id).await {
+        Ok(_) => status_response(StatusCode::NO_CONTENT),
+        Err(e) => server_error(e),
+    }
+}
+
 // Additional DTOs for handlers
 use serde::Deserialize;
 use utoipa::ToSchema;
@@ -1418,6 +1710,13 @@ pub struct ThreadListParams {
     // Phase 1: Filter by thread type and prefix
     pub thread_type: Option<ThreadType>,
     pub prefix_id: Option<Uuid>,
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct NotificationListParams {
+    pub page: Option<u32>,
+    pub per_page: Option<u32>,
+    pub unread_only: Option<bool>,
 }
 
 #[derive(Debug, Deserialize, ToSchema)]

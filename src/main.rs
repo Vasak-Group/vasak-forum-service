@@ -74,6 +74,7 @@ async fn main() -> anyhow::Result<()> {
         post_service,
         report_service,
         gamification_engine,
+        pool.clone(),
     );
     let app = apply_layers(app, &config);
 

@@ -1,6 +1,11 @@
 use crate::config::DatabaseConfig;
+use crate::domain::models::{
+    Notification, NotificationListParams, PaginatedResponse, PaginationParams, PostReaction,
+    ReactionType, ThreadReaction, ThreadWatch, UserWatch,
+};
 use sqlx::{postgres::PgPoolOptions, PgPool};
 use std::time::Duration;
+use uuid::Uuid;
 
 pub async fn create_pool(config: &DatabaseConfig) -> anyhow::Result<PgPool> {
     let pool = PgPoolOptions::new()
@@ -25,6 +30,13 @@ pub mod repositories {
     use serde::{Deserialize, Serialize};
     use sqlx::Row;
     use uuid::Uuid;
+
+    // Re-export domain types for use in repository implementations (also brings into module scope)
+    pub use crate::domain::models::{
+        ReactionType, PostReaction, ThreadReaction, Notification, ThreadWatch, UserWatch,
+        ThreadPrefix, NotificationListParams, PaginationParams, PaginatedResponse,
+        ThreadType, VoteType, ReportTarget, ReportStatus, UserRole,
+    };
 
     pub struct UserRepository {
         pool: PgPool,
@@ -1049,6 +1061,9 @@ pub mod repositories {
                 prefix_name: row.get("prefix_name"),
                 prefix_slug: row.get("prefix_slug"),
                 prefix_color: row.get("prefix_color"),
+                // Phase 2: Reaction info
+                user_reaction: row.get("user_reaction"),
+                reaction_counts: row.get("reaction_counts"),
             }
         }
     }
@@ -1347,6 +1362,8 @@ pub mod repositories {
                 author_avatar_url: row.get("author_avatar_url"),
                 author_role: row.get("author_role"),
                 user_vote: row.get("user_vote"),
+                user_reaction: row.get("user_reaction"),
+                reaction_counts: row.get("reaction_counts"),
             }
         }
     }
@@ -1526,3 +1543,421 @@ pub mod repositories {
         }
     }
 }
+
+pub struct ReactionRepository {
+    pub pool: PgPool,
+}
+
+impl ReactionRepository {
+    pub fn new(pool: PgPool) -> Self {
+        Self { pool }
+    }
+
+    // Post reactions
+    pub async fn add_post_reaction(&self, post_id: Uuid, user_id: Uuid, reaction_type: ReactionType) -> anyhow::Result<()> {
+        sqlx::query(
+            r#"
+            INSERT INTO post_reactions (post_id, user_id, reaction_type)
+            VALUES ($1, $2, $3)
+            ON CONFLICT (post_id, user_id, reaction_type) DO NOTHING
+            "#,
+        )
+        .bind(post_id)
+        .bind(user_id)
+        .bind(reaction_type)
+        .execute(&self.pool)
+        .await?;
+        Ok(())
+    }
+
+    pub async fn remove_post_reaction(&self, post_id: Uuid, user_id: Uuid, reaction_type: ReactionType) -> anyhow::Result<()> {
+        sqlx::query(
+            "DELETE FROM post_reactions WHERE post_id = $1 AND user_id = $2 AND reaction_type = $3"
+        )
+        .bind(post_id)
+        .bind(user_id)
+        .bind(reaction_type)
+        .execute(&self.pool)
+        .await?;
+        Ok(())
+    }
+
+    pub async fn get_post_reactions(&self, post_id: Uuid) -> anyhow::Result<Vec<PostReaction>> {
+        let rows = sqlx::query(
+            "SELECT * FROM post_reactions WHERE post_id = $1 ORDER BY created_at"
+        )
+        .bind(post_id)
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(rows.iter().map(Self::row_to_post_reaction).collect())
+    }
+
+    pub async fn get_post_reaction_counts(&self, post_id: Uuid) -> anyhow::Result<serde_json::Value> {
+        let rows = sqlx::query(
+            r#"
+            SELECT reaction_type, COUNT(*) as count
+            FROM post_reactions
+            WHERE post_id = $1
+            GROUP BY reaction_type
+            "#,
+        )
+        .bind(post_id)
+        .fetch_all(&self.pool)
+        .await?;
+
+        let mut map = serde_json::Map::new();
+        for row in rows {
+            use sqlx::Row;
+            let reaction_type: String = row.get("reaction_type");
+            let count: i64 = row.get("count");
+            map.insert(reaction_type, serde_json::Value::Number(serde_json::Number::from(count)));
+        }
+        Ok(serde_json::Value::Object(map))
+    }
+
+    pub async fn get_user_post_reaction(&self, post_id: Uuid, user_id: Uuid) -> anyhow::Result<Option<ReactionType>> {
+        let reaction_type: Option<String> = sqlx::query_scalar(
+            "SELECT reaction_type FROM post_reactions WHERE post_id = $1 AND user_id = $2"
+        )
+        .bind(post_id)
+        .bind(user_id)
+        .fetch_optional(&self.pool)
+        .await?;
+        Ok(reaction_type.and_then(|s| s.parse().ok()))
+    }
+
+    pub async fn get_user_thread_reaction(&self, thread_id: Uuid, user_id: Uuid) -> anyhow::Result<Option<ReactionType>> {
+        let reaction_type: Option<String> = sqlx::query_scalar(
+            "SELECT reaction_type FROM thread_reactions WHERE thread_id = $1 AND user_id = $2"
+        )
+        .bind(thread_id)
+        .bind(user_id)
+        .fetch_optional(&self.pool)
+        .await?;
+        Ok(reaction_type.and_then(|s| s.parse().ok()))
+    }
+
+    // Thread reactions
+    pub async fn add_thread_reaction(&self, thread_id: Uuid, user_id: Uuid, reaction_type: ReactionType) -> anyhow::Result<()> {
+        sqlx::query(
+            r#"
+            INSERT INTO thread_reactions (thread_id, user_id, reaction_type)
+            VALUES ($1, $2, $3)
+            ON CONFLICT (thread_id, user_id, reaction_type) DO NOTHING
+            "#,
+        )
+        .bind(thread_id)
+        .bind(user_id)
+        .bind(reaction_type)
+        .execute(&self.pool)
+        .await?;
+        Ok(())
+    }
+
+    pub async fn remove_thread_reaction(&self, thread_id: Uuid, user_id: Uuid, reaction_type: ReactionType) -> anyhow::Result<()> {
+        sqlx::query(
+            "DELETE FROM thread_reactions WHERE thread_id = $1 AND user_id = $2 AND reaction_type = $3"
+        )
+        .bind(thread_id)
+        .bind(user_id)
+        .bind(reaction_type)
+        .execute(&self.pool)
+        .await?;
+        Ok(())
+    }
+
+    pub async fn get_thread_reaction_counts(&self, thread_id: Uuid) -> anyhow::Result<serde_json::Value> {
+        let rows = sqlx::query(
+            r#"
+            SELECT reaction_type, COUNT(*) as count
+            FROM thread_reactions
+            WHERE thread_id = $1
+            GROUP BY reaction_type
+            "#,
+        )
+        .bind(thread_id)
+        .fetch_all(&self.pool)
+        .await?;
+
+        let mut map = serde_json::Map::new();
+        for row in rows {
+            use sqlx::Row;
+            let reaction_type: String = row.get("reaction_type");
+            let count: i64 = row.get("count");
+            map.insert(reaction_type, serde_json::Value::Number(serde_json::Number::from(count)));
+        }
+        Ok(serde_json::Value::Object(map))
+    }
+
+    fn row_to_post_reaction(row: &sqlx::postgres::PgRow) -> PostReaction {
+        use sqlx::Row;
+        PostReaction {
+            id: row.get("id"),
+            post_id: row.get("post_id"),
+            user_id: row.get("user_id"),
+            reaction_type: row.get("reaction_type"),
+            created_at: row.get("created_at"),
+        }
+    }
+}
+
+pub struct NotificationRepository {
+    pool: PgPool,
+}
+
+impl NotificationRepository {
+    pub fn new(pool: PgPool) -> Self {
+        Self { pool }
+    }
+
+    pub async fn create(&self, notification: &Notification) -> anyhow::Result<Notification> {
+        let row = sqlx::query(
+            r#"
+            INSERT INTO notifications (id, user_id, notification_type, title, message, data, created_at)
+            VALUES ($1, $2, $3, $4, $5, $6, $7)
+            RETURNING *
+            "#,
+        )
+        .bind(notification.id)
+        .bind(notification.user_id)
+        .bind(&notification.notification_type)
+        .bind(&notification.title)
+        .bind(&notification.message)
+        .bind(&notification.data)
+        .bind(notification.created_at)
+        .fetch_one(&self.pool)
+        .await?;
+        Ok(Self::row_to_notification(&row))
+    }
+
+    pub async fn list(
+        &self,
+        user_id: Uuid,
+        pagination: &PaginationParams,
+        unread_only: bool,
+    ) -> anyhow::Result<PaginatedResponse<Notification>> {
+        let where_clause = if unread_only {
+            "WHERE user_id = $1 AND read_at IS NULL"
+        } else {
+            "WHERE user_id = $1"
+        };
+
+        let total: i64 = sqlx::query_scalar(&format!("SELECT COUNT(*) FROM notifications {}", where_clause))
+            .bind(user_id)
+            .fetch_one(&self.pool)
+            .await?;
+
+        let query = format!(
+            r#"
+            SELECT * FROM notifications
+            {}
+            ORDER BY created_at DESC
+            LIMIT $2 OFFSET $3
+            "#,
+            where_clause
+        );
+
+        let rows = sqlx::query(&query)
+            .bind(user_id)
+            .bind(pagination.limit())
+            .bind(pagination.offset())
+            .fetch_all(&self.pool)
+            .await?;
+
+        let data = rows.iter().map(Self::row_to_notification).collect();
+        Ok(PaginatedResponse::new(data, total, pagination.page(), pagination.per_page()))
+    }
+
+    pub async fn get_unread_count(&self, user_id: Uuid) -> anyhow::Result<i64> {
+        let count: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM notifications WHERE user_id = $1 AND read_at IS NULL"
+        )
+        .bind(user_id)
+        .fetch_one(&self.pool)
+        .await?;
+        Ok(count)
+    }
+
+    pub async fn mark_as_read(&self, notification_id: Uuid, user_id: Uuid) -> anyhow::Result<()> {
+        sqlx::query(
+            "UPDATE notifications SET read_at = NOW() WHERE id = $1 AND user_id = $2 AND read_at IS NULL"
+        )
+        .bind(notification_id)
+        .bind(user_id)
+        .execute(&self.pool)
+        .await?;
+        Ok(())
+    }
+
+    pub async fn mark_multiple_as_read(&self, notification_ids: &[Uuid], user_id: Uuid) -> anyhow::Result<()> {
+        sqlx::query(
+            "UPDATE notifications SET read_at = NOW() WHERE id = ANY($1) AND user_id = $2 AND read_at IS NULL"
+        )
+        .bind(notification_ids)
+        .bind(user_id)
+        .execute(&self.pool)
+        .await?;
+        Ok(())
+    }
+
+    fn row_to_notification(row: &sqlx::postgres::PgRow) -> Notification {
+        use sqlx::Row;
+        Notification {
+            id: row.get("id"),
+            user_id: row.get("user_id"),
+            notification_type: row.get("notification_type"),
+            title: row.get("title"),
+            message: row.get("message"),
+            data: row.get("data"),
+            read_at: row.get("read_at"),
+            created_at: row.get("created_at"),
+        }
+    }
+}
+
+pub struct WatchRepository {
+    pool: PgPool,
+}
+
+impl WatchRepository {
+    pub fn new(pool: PgPool) -> Self {
+        Self { pool }
+    }
+
+    // Thread watches
+    pub async fn watch_thread(&self, thread_id: Uuid, user_id: Uuid) -> anyhow::Result<ThreadWatch> {
+        use uuid::Uuid;
+        let row = sqlx::query(
+            r#"
+            INSERT INTO thread_watches (id, thread_id, user_id, created_at)
+            VALUES ($1, $2, $3, $4)
+            ON CONFLICT (thread_id, user_id) DO NOTHING
+            RETURNING *
+            "#,
+        )
+        .bind(Uuid::new_v4())
+        .bind(thread_id)
+        .bind(user_id)
+        .bind(chrono::Utc::now())
+        .fetch_optional(&self.pool)
+        .await?;
+        Ok(row.map(|r| Self::row_to_thread_watch(&r)).unwrap_or_else(|| ThreadWatch {
+            id: Uuid::new_v4(),
+            thread_id,
+            user_id,
+            created_at: chrono::Utc::now(),
+        }))
+    }
+
+    pub async fn unwatch_thread(&self, thread_id: Uuid, user_id: Uuid) -> anyhow::Result<()> {
+        sqlx::query("DELETE FROM thread_watches WHERE thread_id = $1 AND user_id = $2")
+            .bind(thread_id)
+            .bind(user_id)
+            .execute(&self.pool)
+            .await?;
+        Ok(())
+    }
+
+    pub async fn is_watching_thread(&self, thread_id: Uuid, user_id: Uuid) -> anyhow::Result<bool> {
+        let exists: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM thread_watches WHERE thread_id = $1 AND user_id = $2)"
+        )
+        .bind(thread_id)
+        .bind(user_id)
+        .fetch_one(&self.pool)
+        .await?;
+        Ok(exists)
+    }
+
+    pub async fn get_thread_watchers(&self, thread_id: Uuid) -> anyhow::Result<Vec<Uuid>> {
+        use sqlx::Row;
+        let rows = sqlx::query("SELECT user_id FROM thread_watches WHERE thread_id = $1")
+            .bind(thread_id)
+            .fetch_all(&self.pool)
+            .await?;
+        Ok(rows.iter().map(|r| r.get("user_id")).collect())
+    }
+
+    pub async fn get_user_thread_watches(&self, user_id: Uuid) -> anyhow::Result<Vec<ThreadWatch>> {
+        let rows = sqlx::query("SELECT * FROM thread_watches WHERE user_id = $1 ORDER BY created_at DESC")
+            .bind(user_id)
+            .fetch_all(&self.pool)
+            .await?;
+        Ok(rows.iter().map(Self::row_to_thread_watch).collect())
+    }
+
+    // User watches
+    pub async fn watch_user(&self, watcher_id: Uuid, watched_id: Uuid) -> anyhow::Result<UserWatch> {
+        use uuid::Uuid;
+        let row = sqlx::query(
+            r#"
+            INSERT INTO user_watches (id, watcher_id, watched_id, created_at)
+            VALUES ($1, $2, $3, $4)
+            ON CONFLICT (watcher_id, watched_id) DO NOTHING
+            RETURNING *
+            "#,
+        )
+        .bind(Uuid::new_v4())
+        .bind(watcher_id)
+        .bind(watched_id)
+        .bind(chrono::Utc::now())
+        .fetch_optional(&self.pool)
+        .await?;
+        Ok(row.map(|r| Self::row_to_user_watch(&r)).unwrap_or_else(|| UserWatch {
+            id: Uuid::new_v4(),
+            watcher_id,
+            watched_id,
+            created_at: chrono::Utc::now(),
+        }))
+    }
+
+    pub async fn unwatch_user(&self, watcher_id: Uuid, watched_id: Uuid) -> anyhow::Result<()> {
+        sqlx::query("DELETE FROM user_watches WHERE watcher_id = $1 AND watched_id = $2")
+            .bind(watcher_id)
+            .bind(watched_id)
+            .execute(&self.pool)
+            .await?;
+        Ok(())
+    }
+
+    pub async fn is_watching_user(&self, watcher_id: Uuid, watched_id: Uuid) -> anyhow::Result<bool> {
+        let exists: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM user_watches WHERE watcher_id = $1 AND watched_id = $2)"
+        )
+        .bind(watcher_id)
+        .bind(watched_id)
+        .fetch_one(&self.pool)
+        .await?;
+        Ok(exists)
+    }
+
+    fn row_to_thread_watch(row: &sqlx::postgres::PgRow) -> ThreadWatch {
+        use sqlx::Row;
+        ThreadWatch {
+            id: row.get("id"),
+            thread_id: row.get("thread_id"),
+            user_id: row.get("user_id"),
+            created_at: row.get("created_at"),
+        }
+    }
+
+    fn row_to_user_watch(row: &sqlx::postgres::PgRow) -> UserWatch {
+        use sqlx::Row;
+        UserWatch {
+            id: row.get("id"),
+            watcher_id: row.get("watcher_id"),
+            watched_id: row.get("watched_id"),
+            created_at: row.get("created_at"),
+        }
+    }
+}
+
+// Re-export all repository types from the repositories module
+pub use self::repositories::UserRepository;
+pub use self::repositories::CategoryRepository;
+pub use self::repositories::ThreadRepository;
+pub use self::repositories::ThreadPrefixRepository;
+pub use self::repositories::PostRepository;
+pub use self::repositories::ReportRepository;
+
+// Top-level repositories are already public and accessible directly
