@@ -87,11 +87,59 @@ impl ThreadType {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, sqlx::Type, ToSchema)]
-#[serde(rename_all = "lowercase")]
+#[serde(rename_all = "snake_case")]
 #[sqlx(type_name = "vote_type", rename_all = "lowercase")]
 pub enum VoteType {
     Up,
     Down,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, sqlx::Type, ToSchema)]
+#[serde(rename_all = "snake_case")]
+#[sqlx(type_name = "reaction_type", rename_all = "snake_case")]
+pub enum ReactionType {
+    Like,
+    Love,
+    Useful,
+    Funny,
+    Disagree,
+}
+
+impl ReactionType {
+    pub fn to_str(&self) -> &'static str {
+        match self {
+            Self::Like => "like",
+            Self::Love => "love",
+            Self::Useful => "useful",
+            Self::Funny => "funny",
+            Self::Disagree => "disagree",
+        }
+    }
+
+    pub fn xp_weight(&self) -> i64 {
+        match self {
+            Self::Like => 2,
+            Self::Love => 3,
+            Self::Useful => 5,
+            Self::Funny => 1,
+            Self::Disagree => 0,
+        }
+    }
+}
+
+impl std::str::FromStr for ReactionType {
+    type Err = String;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        match s.to_lowercase().as_str() {
+            "like" => Ok(Self::Like),
+            "love" => Ok(Self::Love),
+            "useful" => Ok(Self::Useful),
+            "funny" => Ok(Self::Funny),
+            "disagree" => Ok(Self::Disagree),
+            _ => Err(format!("Invalid reaction type: {}", s)),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, FromRow, ToSchema)]
@@ -160,6 +208,22 @@ pub struct Post {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, FromRow, ToSchema)]
+pub struct PostWithAuthor {
+    #[sqlx(flatten)]
+    #[serde(flatten)]
+    pub post: Post,
+    pub author_username: String,
+    pub author_display_name: Option<String>,
+    pub author_avatar_url: Option<String>,
+    pub author_role: UserRole,
+    // Phase 1: Vote info
+    pub user_vote: Option<VoteType>,
+    // Phase 2: Reaction info
+    pub user_reaction: Option<ReactionType>,
+    pub reaction_counts: Option<serde_json::Value>, // { "like": 5, "love": 3, ... }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, FromRow, ToSchema)]
 pub struct ThreadWithDetails {
     #[sqlx(flatten)]
     #[serde(flatten)]
@@ -173,19 +237,55 @@ pub struct ThreadWithDetails {
     pub prefix_name: Option<String>,
     pub prefix_slug: Option<String>,
     pub prefix_color: Option<String>,
+    // Phase 2: Reaction info
+    pub user_reaction: Option<ReactionType>,
+    pub reaction_counts: Option<serde_json::Value>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, FromRow, ToSchema)]
-pub struct PostWithAuthor {
-    #[sqlx(flatten)]
-    #[serde(flatten)]
-    pub post: Post,
-    pub author_username: String,
-    pub author_display_name: Option<String>,
-    pub author_avatar_url: Option<String>,
-    pub author_role: UserRole,
-    // Phase 1: Vote info
-    pub user_vote: Option<VoteType>,
+pub struct PostReaction {
+    pub id: Uuid,
+    pub post_id: Uuid,
+    pub user_id: Uuid,
+    pub reaction_type: ReactionType,
+    pub created_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, FromRow, ToSchema)]
+pub struct ThreadReaction {
+    pub id: Uuid,
+    pub thread_id: Uuid,
+    pub user_id: Uuid,
+    pub reaction_type: ReactionType,
+    pub created_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, FromRow, ToSchema)]
+pub struct Notification {
+    pub id: Uuid,
+    pub user_id: Uuid,
+    pub notification_type: String, // 'mention', 'reaction', 'reply', 'solution', 'achievement', 'reply_watched', 'quote'
+    pub title: String,
+    pub message: Option<String>,
+    pub data: Option<serde_json::Value>,
+    pub read_at: Option<DateTime<Utc>>,
+    pub created_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, FromRow, ToSchema)]
+pub struct ThreadWatch {
+    pub id: Uuid,
+    pub thread_id: Uuid,
+    pub user_id: Uuid,
+    pub created_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, FromRow, ToSchema)]
+pub struct UserWatch {
+    pub id: Uuid,
+    pub watcher_id: Uuid,
+    pub watched_id: Uuid,
+    pub created_at: DateTime<Utc>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, FromRow, ToSchema)]
@@ -410,6 +510,54 @@ pub struct PostVoteParams {
 }
 
 #[derive(Debug, Deserialize, Validate, ToSchema)]
+pub struct AddReactionRequest {
+    pub reaction_type: ReactionType,
+}
+
+#[derive(Debug, Deserialize, Validate, ToSchema)]
+pub struct AddThreadReactionRequest {
+    pub reaction_type: ReactionType,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct ReactionCountsResponse {
+    pub counts: std::collections::HashMap<String, i64>, // { "like": 5, "love": 3, ... }
+    pub user_reaction: Option<ReactionType>,
+}
+
+#[derive(Debug, Deserialize, Validate, ToSchema)]
+pub struct ThreadWatchRequest {
+    pub thread_id: Uuid,
+}
+
+#[derive(Debug, Deserialize, Validate, ToSchema)]
+pub struct UserWatchRequest {
+    pub watched_user_id: Uuid,
+}
+
+#[derive(Debug, Deserialize, Validate, ToSchema)]
+pub struct MarkNotificationsReadRequest {
+    pub notification_ids: Vec<Uuid>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct NotificationResponse {
+    pub id: Uuid,
+    pub notification_type: String,
+    pub title: String,
+    pub message: Option<String>,
+    pub data: Option<serde_json::Value>,
+    pub read_at: Option<DateTime<Utc>>,
+    pub created_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct NotificationsSummaryResponse {
+    pub unread_count: i64,
+    pub notifications: Vec<NotificationResponse>,
+}
+
+#[derive(Debug, Deserialize, Validate, ToSchema)]
 pub struct UpdatePostRequest {
     #[validate(length(min = 1, max = 50000))]
     pub content: Option<String>,
@@ -442,6 +590,32 @@ impl PaginationParams {
     }
     pub fn limit(&self) -> i64 {
         self.per_page() as i64
+    }
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct NotificationListParams {
+    pub page: Option<u32>,
+    pub per_page: Option<u32>,
+    pub unread_only: Option<bool>,
+}
+
+impl Default for NotificationListParams {
+    fn default() -> Self {
+        Self {
+            page: Some(1),
+            per_page: Some(20),
+            unread_only: Some(false),
+        }
+    }
+}
+
+impl NotificationListParams {
+    fn pagination(&self) -> PaginationParams {
+        PaginationParams {
+            page: self.page,
+            per_page: self.per_page,
+        }
     }
 }
 
@@ -716,6 +890,9 @@ mod tests {
             prefix_name: None,
             prefix_slug: None,
             prefix_color: None,
+            // Phase 2: Reaction info
+            user_reaction: None,
+            reaction_counts: None,
         };
 
         let json = serde_json::to_value(&thread).unwrap();
@@ -740,6 +917,8 @@ mod tests {
             author_avatar_url: None,
             author_role: UserRole::User,
             user_vote: None,
+            user_reaction: None,
+            reaction_counts: None,
         };
 
         let json = serde_json::to_value(&post).unwrap();

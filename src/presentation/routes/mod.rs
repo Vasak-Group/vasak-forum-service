@@ -1,4 +1,12 @@
-use crate::application::handlers::{search, *};
+use crate::application::handlers::{
+    add_post_reaction, add_thread_reaction, get_notifications_summary, get_thread_watch_status,
+    list_notifications, mark_notification_read, mark_notifications_read, search, unwatch_thread,
+    unwatch_user, watch_thread, watch_user, *,
+};
+use crate::application::services::{NotificationService, ReactionService, WatchService};
+use crate::infrastructure::database::{
+    NotificationRepository, ReactionRepository, WatchRepository,
+};
 use axum::{
     routing::{delete, get, post, put},
     Router,
@@ -16,7 +24,10 @@ use vasak_gamification::engine::GamificationEngine;
         list_categories, create_category, get_category, update_category, delete_category,
         list_threads, create_thread, get_thread, get_thread_by_slug, update_thread, delete_thread,
         list_posts, create_post, update_post, mark_solution, unmark_solution, delete_post,
-        list_users, update_user, get_gamification_profile, create_report, list_reports, resolve_report
+        list_users, update_user, get_gamification_profile, create_report, list_reports, resolve_report,
+        add_post_reaction, add_thread_reaction,
+        list_notifications, get_notifications_summary, mark_notification_read, mark_notifications_read,
+        watch_thread, unwatch_thread, get_thread_watch_status, watch_user, unwatch_user
     ),
     components(
         schemas(
@@ -56,6 +67,19 @@ use vasak_gamification::engine::GamificationEngine;
             crate::domain::models::GamificationRankInfo,
             crate::domain::models::SpecialRankInfo,
             crate::domain::models::AchievementInfo,
+            crate::domain::models::ReactionType,
+            crate::domain::models::ReactionCountsResponse,
+            crate::domain::models::AddReactionRequest,
+            crate::domain::models::AddThreadReactionRequest,
+            crate::domain::models::Notification,
+            crate::domain::models::NotificationResponse,
+            crate::domain::models::NotificationsSummaryResponse,
+            crate::domain::models::MarkNotificationsReadRequest,
+            crate::domain::models::ThreadWatch,
+            crate::domain::models::UserWatch,
+            crate::domain::models::ThreadWatchRequest,
+            crate::domain::models::UserWatchRequest,
+            crate::domain::models::NotificationListParams,
             crate::application::handlers::UpdateProfileRequest,
             crate::application::handlers::ChangePasswordRequest,
         )
@@ -66,7 +90,10 @@ use vasak_gamification::engine::GamificationEngine;
         (name = "threads", description = "Thread/discussion management"),
         (name = "posts", description = "Post/reply management"),
         (name = "admin", description = "User administration"),
-        (name = "reports", description = "Content reports")
+        (name = "reports", description = "Content reports"),
+        (name = "reactions", description = "Reactions"),
+        (name = "notifications", description = "Notifications"),
+        (name = "watches", description = "Thread and user watches")
     ),
     info(
         title = "Vasak Forum API",
@@ -89,7 +116,8 @@ pub fn create_router(
     thread_service: Arc<crate::application::services::ThreadService>,
     post_service: Arc<crate::application::services::PostService>,
     report_service: Arc<crate::application::services::ReportService>,
-    _gamification_engine: Arc<dyn vasak_gamification::engine::GamificationEngine>,
+    gamification_engine: Arc<dyn vasak_gamification::engine::GamificationEngine>,
+    pool: sqlx::PgPool,
 ) -> Router {
     let auth_routes = Router::new()
         .route("/register", post(register))
@@ -123,7 +151,8 @@ pub fn create_router(
         .route("/:id", put(update_post))
         .route("/:id", delete(delete_post))
         .route("/:id/solution", post(mark_solution))
-        .route("/:id/solution", delete(unmark_solution));
+        .route("/:id/solution", delete(unmark_solution))
+        .route("/:id/reactions", post(add_post_reaction));
 
     let user_routes = Router::new()
         .route("/", get(list_users))
@@ -135,6 +164,23 @@ pub fn create_router(
         .route("/", post(create_report))
         .route("/:id/resolve", put(resolve_report));
 
+    let reaction_routes = Router::new()
+        .route("/posts/:post_id/reactions", post(add_post_reaction))
+        .route("/threads/:thread_id/reactions", post(add_thread_reaction));
+
+    let notification_routes = Router::new()
+        .route("/", get(list_notifications))
+        .route("/summary", get(get_notifications_summary))
+        .route("/:id/read", put(mark_notification_read))
+        .route("/read", put(mark_notifications_read));
+
+    let watch_routes = Router::new()
+        .route("/threads/:thread_id/watch", post(watch_thread))
+        .route("/threads/:thread_id/watch", delete(unwatch_thread))
+        .route("/threads/:thread_id/watch", get(get_thread_watch_status))
+        .route("/users/:user_id/watch", post(watch_user))
+        .route("/users/:user_id/watch", delete(unwatch_user));
+
     let api_routes = Router::new()
         .nest("/auth", auth_routes)
         .nest("/categories", category_routes)
@@ -142,7 +188,17 @@ pub fn create_router(
         .nest("/posts", post_routes)
         .nest("/users", user_routes)
         .nest("/reports", report_routes)
+        .nest("/reactions", reaction_routes)
+        .nest("/notifications", notification_routes)
+        .nest("/watches", watch_routes)
         .route("/search", get(search));
+
+    let reaction_service = Arc::new(ReactionService::new(
+        pool.clone(),
+        Some(gamification_engine.clone()),
+    ));
+    let notification_service = Arc::new(NotificationService::new(pool.clone()));
+    let watch_service = Arc::new(WatchService::new(pool.clone()));
 
     let app_state = crate::application::handlers::AppState {
         user_service: user_service.clone(),
@@ -150,6 +206,9 @@ pub fn create_router(
         thread_service,
         post_service,
         report_service,
+        reaction_service,
+        notification_service,
+        watch_service,
     };
 
     Router::new()

@@ -157,7 +157,7 @@ pub struct XpTransaction {
     pub activity_type: Option<ActivityType>,
     pub reference_id: Option<Uuid>,
     pub reason: String,
-    pub created_by: Option<Uuid>, // None = system, Some = admin_id
+    pub created_by: Option<Uuid>,       // None = system, Some = admin_id
     pub multiplier_applied: BigDecimal, // 1.0, 1.5, 2.0, etc.
     pub created_at: DateTime<Utc>,
 }
@@ -238,8 +238,8 @@ pub struct XpModifier {
     pub activity_types: Option<Vec<ActivityType>>, // None = all activities
     pub starts_at: DateTime<Utc>,
     pub ends_at: Option<DateTime<Utc>>, // None = permanent until deleted
-    pub is_consumable: bool, // If true, user must activate it (booster)
-    pub max_uses: Option<i32>, // For consumables: max activations per user
+    pub is_consumable: bool,            // If true, user must activate it (booster)
+    pub max_uses: Option<i32>,          // For consumables: max activations per user
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
 }
@@ -277,23 +277,71 @@ pub struct XpConfig {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct XpActionConfig {
     pub base_xp: i64,
-    pub daily_limit: Option<u32>,    // None = unlimited
+    pub daily_limit: Option<u32>,      // None = unlimited
     pub cooldown_seconds: Option<u32>, // None = no cooldown
-    pub min_chars: Option<u32>,      // For thread/reply: minimum characters
+    pub min_chars: Option<u32>,        // For thread/reply: minimum characters
     pub enabled: bool,
 }
 
 impl Default for XpConfig {
     fn default() -> Self {
         Self {
-            register: XpActionConfig { base_xp: 50, daily_limit: Some(1), cooldown_seconds: None, min_chars: None, enabled: true },
-            complete_profile: XpActionConfig { base_xp: 50, daily_limit: Some(1), cooldown_seconds: None, min_chars: None, enabled: true },
-            daily_login: XpActionConfig { base_xp: 10, daily_limit: Some(1), cooldown_seconds: None, min_chars: None, enabled: true },
-            create_thread: XpActionConfig { base_xp: 25, daily_limit: Some(3), cooldown_seconds: None, min_chars: Some(150), enabled: true },
-            reply: XpActionConfig { base_xp: 10, daily_limit: Some(10), cooldown_seconds: Some(60), min_chars: None, enabled: true },
-            receive_like: XpActionConfig { base_xp: 5, daily_limit: None, cooldown_seconds: None, min_chars: None, enabled: true },
-            mark_solution: XpActionConfig { base_xp: 50, daily_limit: None, cooldown_seconds: None, min_chars: None, enabled: true },
-            unlock_achievement: XpActionConfig { base_xp: 50, daily_limit: None, cooldown_seconds: None, min_chars: None, enabled: true },
+            register: XpActionConfig {
+                base_xp: 50,
+                daily_limit: Some(1),
+                cooldown_seconds: None,
+                min_chars: None,
+                enabled: true,
+            },
+            complete_profile: XpActionConfig {
+                base_xp: 50,
+                daily_limit: Some(1),
+                cooldown_seconds: None,
+                min_chars: None,
+                enabled: true,
+            },
+            daily_login: XpActionConfig {
+                base_xp: 10,
+                daily_limit: Some(1),
+                cooldown_seconds: None,
+                min_chars: None,
+                enabled: true,
+            },
+            create_thread: XpActionConfig {
+                base_xp: 25,
+                daily_limit: Some(3),
+                cooldown_seconds: None,
+                min_chars: Some(150),
+                enabled: true,
+            },
+            reply: XpActionConfig {
+                base_xp: 10,
+                daily_limit: Some(10),
+                cooldown_seconds: Some(60),
+                min_chars: None,
+                enabled: true,
+            },
+            receive_like: XpActionConfig {
+                base_xp: 5,
+                daily_limit: None,
+                cooldown_seconds: None,
+                min_chars: None,
+                enabled: true,
+            },
+            mark_solution: XpActionConfig {
+                base_xp: 50,
+                daily_limit: None,
+                cooldown_seconds: None,
+                min_chars: None,
+                enabled: true,
+            },
+            unlock_achievement: XpActionConfig {
+                base_xp: 50,
+                daily_limit: None,
+                cooldown_seconds: None,
+                min_chars: None,
+                enabled: true,
+            },
         }
     }
 }
@@ -323,7 +371,7 @@ impl Default for LevelCurveConfig {
 pub struct GamificationConfig {
     pub xp: XpConfig,
     pub levels: LevelCurveConfig,
-    pub max_streak_bonus: i32, // Cap on streak bonus XP
+    pub max_streak_bonus: i32,     // Cap on streak bonus XP
     pub streak_bonus_per_day: i32, // Additional XP per streak day
 }
 
@@ -386,7 +434,8 @@ impl GamificationConfig {
         let mut total = 0u64;
         for l in 1..level {
             let block = (l - 1) / self.levels.block_size;
-            let xp_per_level = self.levels.base_xp_per_level + block * self.levels.xp_increase_per_block;
+            let xp_per_level =
+                self.levels.base_xp_per_level + block * self.levels.xp_increase_per_block;
             total += xp_per_level as u64;
         }
         total
@@ -406,7 +455,8 @@ impl GamificationConfig {
             }
             remaining -= needed;
             level += 1;
-            if level > 10000 { // Safety cap
+            if level > 10000 {
+                // Safety cap
                 break;
             }
         }

@@ -101,7 +101,10 @@ pub struct InMemoryEventBus {
 }
 
 impl InMemoryEventBus {
-    pub fn new() -> (Self, tokio::sync::mpsc::UnboundedReceiver<GamificationEvent>) {
+    pub fn new() -> (
+        Self,
+        tokio::sync::mpsc::UnboundedReceiver<GamificationEvent>,
+    ) {
         let (sender, receiver) = tokio::sync::mpsc::unbounded_channel();
         (Self { sender }, receiver)
     }
@@ -110,12 +113,16 @@ impl InMemoryEventBus {
 #[async_trait::async_trait]
 impl EventPublisher for InMemoryEventBus {
     async fn publish(&self, event: GamificationEvent) -> anyhow::Result<()> {
-        self.sender.send(event).map_err(|e| anyhow::anyhow!("Event bus closed: {}", e))
+        self.sender
+            .send(event)
+            .map_err(|e| anyhow::anyhow!("Event bus closed: {}", e))
     }
 
     async fn publish_batch(&self, events: Vec<GamificationEvent>) -> anyhow::Result<()> {
         for event in events {
-            self.sender.send(event).map_err(|e| anyhow::anyhow!("Event bus closed: {}", e))?;
+            self.sender
+                .send(event)
+                .map_err(|e| anyhow::anyhow!("Event bus closed: {}", e))?;
         }
         Ok(())
     }

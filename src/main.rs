@@ -47,9 +47,10 @@ async fn main() -> anyhow::Result<()> {
     // Create gamification engine
     let gamification_store = Arc::new(SqlxGamificationStore::new(pool.clone()));
     let event_publisher = Arc::new(NoopEventPublisher);
-    let gamification_engine = Arc::new(
-        GamificationEngineImpl::new(gamification_store, event_publisher)
-    );
+    let gamification_engine = Arc::new(GamificationEngineImpl::new(
+        gamification_store,
+        event_publisher,
+    ));
     info!("Gamification engine initialized");
 
     // Create services
@@ -74,6 +75,7 @@ async fn main() -> anyhow::Result<()> {
         post_service,
         report_service,
         gamification_engine,
+        pool.clone(),
     );
     let app = apply_layers(app, &config);
 

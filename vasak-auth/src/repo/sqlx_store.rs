@@ -46,7 +46,7 @@ impl UserRepository for SqlxAuthStore {
         .bind(user.updated_at)
         .fetch_one(&self.pool)
         .await?;
-        
+
         Ok(User {
             id: row.get("id"),
             email: row.get("email"),
@@ -227,7 +227,8 @@ impl UserRepository for SqlxAuthStore {
     async fn update_password(&self, id: Uuid, new_hash: &str) -> Result<()> {
         sqlx::query!(
             "UPDATE users SET password_hash = $2, updated_at = NOW() WHERE id = $1",
-            id, new_hash
+            id,
+            new_hash
         )
         .execute(&self.pool)
         .await?;
@@ -296,17 +297,21 @@ impl UserRepository for SqlxAuthStore {
         )
         .fetch_all(&self.pool)
         .await
-        .map(|rows| rows.into_iter().map(|r| crate::domain::UserProfile {
-            id: r.id,
-            email: r.email,
-            username: r.username,
-            display_name: r.display_name,
-            avatar_url: r.avatar_url,
-            bio: r.bio,
-            role: r.role,
-            is_email_verified: r.is_email_verified,
-            created_at: r.created_at,
-        }).collect())
+        .map(|rows| {
+            rows.into_iter()
+                .map(|r| crate::domain::UserProfile {
+                    id: r.id,
+                    email: r.email,
+                    username: r.username,
+                    display_name: r.display_name,
+                    avatar_url: r.avatar_url,
+                    bio: r.bio,
+                    role: r.role,
+                    is_email_verified: r.is_email_verified,
+                    created_at: r.created_at,
+                })
+                .collect()
+        })
         .map_err(Into::into)
     }
 
@@ -350,18 +355,21 @@ impl UserRepository for SqlxAuthStore {
         .fetch_all(&self.pool)
         .await?;
 
-        let data = rows.into_iter().map(|r| crate::domain::AdminUser {
-            id: r.get("id"),
-            email: r.get("email"),
-            username: r.get("username"),
-            display_name: r.get("display_name"),
-            avatar_url: r.get("avatar_url"),
-            bio: r.get("bio"),
-            role: r.get("role"),
-            is_email_verified: r.get("is_email_verified"),
-            is_active: r.get("is_active"),
-            created_at: r.get("created_at"),
-        }).collect();
+        let data = rows
+            .into_iter()
+            .map(|r| crate::domain::AdminUser {
+                id: r.get("id"),
+                email: r.get("email"),
+                username: r.get("username"),
+                display_name: r.get("display_name"),
+                avatar_url: r.get("avatar_url"),
+                bio: r.get("bio"),
+                role: r.get("role"),
+                is_email_verified: r.get("is_email_verified"),
+                is_active: r.get("is_active"),
+                created_at: r.get("created_at"),
+            })
+            .collect();
 
         let total_pages = ((total as f64) / pagination.per_page as f64).ceil() as u32;
 
@@ -377,11 +385,18 @@ impl UserRepository for SqlxAuthStore {
 
 #[async_trait::async_trait]
 impl crate::repo::AuthRepository for SqlxAuthStore {
-    async fn store_refresh_token(&self, user_id: Uuid, token_hash: &str, expires_at: chrono::DateTime<chrono::Utc>) -> Result<()> {
+    async fn store_refresh_token(
+        &self,
+        user_id: Uuid,
+        token_hash: &str,
+        expires_at: chrono::DateTime<chrono::Utc>,
+    ) -> Result<()> {
         sqlx::query!(
             "INSERT INTO refresh_tokens (user_id, token_hash, expires_at) VALUES ($1, $2, $3)
              ON CONFLICT (user_id) DO UPDATE SET token_hash = $2, expires_at = $3",
-            user_id, token_hash, expires_at
+            user_id,
+            token_hash,
+            expires_at
         )
         .execute(&self.pool)
         .await?;

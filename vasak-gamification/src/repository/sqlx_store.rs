@@ -80,7 +80,8 @@ impl UserGamificationProfileRepository for SqlxGamificationStore {
             RETURNING id as user_id, total_xp, current_level, streak_days,
                       last_activity_at, last_login_at, updated_at
             "#,
-            user_id, amount
+            user_id,
+            amount
         )
         .fetch_one(&self.pool)
         .await
@@ -99,14 +100,20 @@ impl UserGamificationProfileRepository for SqlxGamificationStore {
     async fn set_level(&self, user_id: Uuid, level: i32) -> Result<()> {
         sqlx::query!(
             "UPDATE users SET current_level = $2, updated_at = NOW() WHERE id = $1",
-            user_id, level as i32
+            user_id,
+            level as i32
         )
         .execute(&self.pool)
         .await?;
         Ok(())
     }
 
-    async fn update_streak(&self, user_id: Uuid, streak_days: i32, last_activity: DateTime<Utc>) -> Result<()> {
+    async fn update_streak(
+        &self,
+        user_id: Uuid,
+        streak_days: i32,
+        last_activity: DateTime<Utc>,
+    ) -> Result<()> {
         sqlx::query!(
             "UPDATE users SET streak_days = $2, last_activity_at = $3, updated_at = NOW() WHERE id = $1",
             user_id, streak_days as i32, last_activity
@@ -119,7 +126,8 @@ impl UserGamificationProfileRepository for SqlxGamificationStore {
     async fn update_last_login(&self, user_id: Uuid, login_at: DateTime<Utc>) -> Result<()> {
         sqlx::query!(
             "UPDATE users SET last_login_at = $2, updated_at = NOW() WHERE id = $1",
-            user_id, login_at
+            user_id,
+            login_at
         )
         .execute(&self.pool)
         .await?;
@@ -169,7 +177,12 @@ impl XpTransactionRepository for SqlxGamificationStore {
         Ok(())
     }
 
-    async fn get_by_user(&self, user_id: Uuid, limit: i64, offset: i64) -> Result<Vec<XpTransaction>> {
+    async fn get_by_user(
+        &self,
+        user_id: Uuid,
+        limit: i64,
+        offset: i64,
+    ) -> Result<Vec<XpTransaction>> {
         sqlx::query_as!(
             XpTransaction,
             r#"
@@ -181,7 +194,9 @@ impl XpTransactionRepository for SqlxGamificationStore {
             ORDER BY created_at DESC
             LIMIT $2 OFFSET $3
             "#,
-            user_id, limit as i64, offset as i64
+            user_id,
+            limit as i64,
+            offset as i64
         )
         .fetch_all(&self.pool)
         .await
@@ -198,7 +213,12 @@ impl XpTransactionRepository for SqlxGamificationStore {
         Ok(total.unwrap_or(0))
     }
 
-    async fn get_by_admin(&self, admin_id: Uuid, limit: i64, offset: i64) -> Result<Vec<XpTransaction>> {
+    async fn get_by_admin(
+        &self,
+        admin_id: Uuid,
+        limit: i64,
+        offset: i64,
+    ) -> Result<Vec<XpTransaction>> {
         sqlx::query_as!(
             XpTransaction,
             r#"
@@ -210,14 +230,21 @@ impl XpTransactionRepository for SqlxGamificationStore {
             ORDER BY created_at DESC
             LIMIT $2 OFFSET $3
             "#,
-            admin_id, limit as i64, offset as i64
+            admin_id,
+            limit as i64,
+            offset as i64
         )
         .fetch_all(&self.pool)
         .await
         .map_err(Into::into)
     }
 
-    async fn get_by_source(&self, source_type: crate::domain::XpSourceType, limit: i64, offset: i64) -> Result<Vec<XpTransaction>> {
+    async fn get_by_source(
+        &self,
+        source_type: crate::domain::XpSourceType,
+        limit: i64,
+        offset: i64,
+    ) -> Result<Vec<XpTransaction>> {
         sqlx::query_as!(
             XpTransaction,
             r#"
@@ -229,7 +256,9 @@ impl XpTransactionRepository for SqlxGamificationStore {
             ORDER BY created_at DESC
             LIMIT $2 OFFSET $3
             "#,
-            source_type.to_str(), limit, offset
+            source_type.to_str(),
+            limit,
+            offset
         )
         .fetch_all(&self.pool)
         .await
@@ -314,9 +343,16 @@ impl AchievementRepository for SqlxGamificationStore {
                 xp_reward = $9, sort_order = $10, updated_at = NOW()
             WHERE id = $1
             "#,
-            a.id, a.name, a.description, a.icon_url, a.is_secret,
-            a.trigger_type.to_str(), a.trigger_value, a.tier_config,
-            a.xp_reward, a.sort_order
+            a.id,
+            a.name,
+            a.description,
+            a.icon_url,
+            a.is_secret,
+            a.trigger_type.to_str(),
+            a.trigger_value,
+            a.tier_config,
+            a.xp_reward,
+            a.sort_order
         )
         .execute(&self.pool)
         .await?;
@@ -367,7 +403,11 @@ impl UserAchievementRepository for SqlxGamificationStore {
         .map_err(Into::into)
     }
 
-    async fn get_progress(&self, user_id: Uuid, achievement_id: Uuid) -> Result<Option<UserAchievement>> {
+    async fn get_progress(
+        &self,
+        user_id: Uuid,
+        achievement_id: Uuid,
+    ) -> Result<Option<UserAchievement>> {
         sqlx::query_as!(
             UserAchievement,
             r#"
@@ -377,7 +417,8 @@ impl UserAchievementRepository for SqlxGamificationStore {
             FROM user_achievements
             WHERE user_id = $1 AND achievement_id = $2
             "#,
-            user_id, achievement_id
+            user_id,
+            achievement_id
         )
         .fetch_optional(&self.pool)
         .await
@@ -399,18 +440,27 @@ impl UserAchievementRepository for SqlxGamificationStore {
                 gold_unlocked_at = EXCLUDED.gold_unlocked_at,
                 updated_at = EXCLUDED.updated_at
             "#,
-            progress.user_id, progress.achievement_id,
-            progress.current_tier as i32, progress.progress,
-            progress.bronze_unlocked_at, progress.silver_unlocked_at,
-            progress.gold_unlocked_at, progress.updated_at
+            progress.user_id,
+            progress.achievement_id,
+            progress.current_tier as i32,
+            progress.progress,
+            progress.bronze_unlocked_at,
+            progress.silver_unlocked_at,
+            progress.gold_unlocked_at,
+            progress.updated_at
         )
         .execute(&self.pool)
         .await?;
         Ok(())
     }
 
-    async fn unlock_tier(&self, user_id: Uuid, achievement_id: Uuid,
-                         tier: AchievementTier, unlocked_at: DateTime<Utc>) -> Result<()> {
+    async fn unlock_tier(
+        &self,
+        user_id: Uuid,
+        achievement_id: Uuid,
+        tier: AchievementTier,
+        unlocked_at: DateTime<Utc>,
+    ) -> Result<()> {
         match tier {
             AchievementTier::Bronze => {
                 sqlx::query!(
@@ -420,7 +470,10 @@ impl UserAchievementRepository for SqlxGamificationStore {
                         bronze_unlocked_at = $4, updated_at = NOW()
                     WHERE user_id = $1 AND achievement_id = $2
                     "#,
-                    user_id, achievement_id, tier as i32, unlocked_at
+                    user_id,
+                    achievement_id,
+                    tier as i32,
+                    unlocked_at
                 )
                 .execute(&self.pool)
                 .await?;
@@ -433,7 +486,10 @@ impl UserAchievementRepository for SqlxGamificationStore {
                         silver_unlocked_at = $4, updated_at = NOW()
                     WHERE user_id = $1 AND achievement_id = $2
                     "#,
-                    user_id, achievement_id, tier as i32, unlocked_at
+                    user_id,
+                    achievement_id,
+                    tier as i32,
+                    unlocked_at
                 )
                 .execute(&self.pool)
                 .await?;
@@ -446,7 +502,10 @@ impl UserAchievementRepository for SqlxGamificationStore {
                         gold_unlocked_at = $4, updated_at = NOW()
                     WHERE user_id = $1 AND achievement_id = $2
                     "#,
-                    user_id, achievement_id, tier as i32, unlocked_at
+                    user_id,
+                    achievement_id,
+                    tier as i32,
+                    unlocked_at
                 )
                 .execute(&self.pool)
                 .await?;
@@ -495,7 +554,11 @@ impl XpModifierRepository for SqlxGamificationStore {
         .map_err(Into::into)
     }
 
-    async fn get_active_for_user(&self, user_id: Uuid, at: DateTime<Utc>) -> Result<Vec<XpModifier>> {
+    async fn get_active_for_user(
+        &self,
+        user_id: Uuid,
+        at: DateTime<Utc>,
+    ) -> Result<Vec<XpModifier>> {
         sqlx::query_as!(
             XpModifier,
             r#"
@@ -509,7 +572,8 @@ impl XpModifierRepository for SqlxGamificationStore {
                  OR (target_type = 'user' AND target_id = $1))
             ORDER BY created_at
             "#,
-            user_id, at
+            user_id,
+            at
         )
         .fetch_all(&self.pool)
         .await
@@ -535,7 +599,11 @@ impl XpModifierRepository for SqlxGamificationStore {
     }
 
     async fn create(&self, m: &XpModifier) -> Result<()> {
-        let activity_types: Vec<String> = m.activity_types.as_ref().map(|v| v.iter().map(|a| a.to_str().to_string()).collect()).unwrap_or_default();
+        let activity_types: Vec<String> = m
+            .activity_types
+            .as_ref()
+            .map(|v| v.iter().map(|a| a.to_str().to_string()).collect())
+            .unwrap_or_default();
         sqlx::query!(
             r#"
             INSERT INTO xp_modifiers (id, name, multiplier, target_type, target_id,
@@ -543,8 +611,16 @@ impl XpModifierRepository for SqlxGamificationStore {
                                       is_consumable, max_uses)
             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
             "#,
-            m.id, m.name, m.multiplier, m.target_type.to_str(), m.target_id,
-            &activity_types, m.starts_at, m.ends_at, m.is_consumable, m.max_uses
+            m.id,
+            m.name,
+            m.multiplier,
+            m.target_type.to_str(),
+            m.target_id,
+            &activity_types,
+            m.starts_at,
+            m.ends_at,
+            m.is_consumable,
+            m.max_uses
         )
         .execute(&self.pool)
         .await?;
@@ -552,7 +628,11 @@ impl XpModifierRepository for SqlxGamificationStore {
     }
 
     async fn update(&self, m: &XpModifier) -> Result<()> {
-        let activity_types: Vec<String> = m.activity_types.as_ref().map(|v| v.iter().map(|a| a.to_str().to_string()).collect()).unwrap_or_default();
+        let activity_types: Vec<String> = m
+            .activity_types
+            .as_ref()
+            .map(|v| v.iter().map(|a| a.to_str().to_string()).collect())
+            .unwrap_or_default();
         sqlx::query!(
             r#"
             UPDATE xp_modifiers
@@ -561,8 +641,16 @@ impl XpModifierRepository for SqlxGamificationStore {
                 is_consumable = $9, max_uses = $10, updated_at = NOW()
             WHERE id = $1
             "#,
-            m.id, m.name, m.multiplier, m.target_type.to_str(), m.target_id,
-            &activity_types, m.starts_at, m.ends_at, m.is_consumable, m.max_uses
+            m.id,
+            m.name,
+            m.multiplier,
+            m.target_type.to_str(),
+            m.target_id,
+            &activity_types,
+            m.starts_at,
+            m.ends_at,
+            m.is_consumable,
+            m.max_uses
         )
         .execute(&self.pool)
         .await?;
@@ -587,7 +675,8 @@ impl UserBoosterRepository for SqlxGamificationStore {
             FROM user_boosters
             WHERE user_id = $1 AND expires_at > $2
             "#,
-            user_id, at
+            user_id,
+            at
         )
         .fetch_all(&self.pool)
         .await
@@ -623,12 +712,9 @@ impl UserBoosterRepository for SqlxGamificationStore {
     }
 
     async fn cleanup_expired(&self, at: DateTime<Utc>) -> Result<u64> {
-        let result = sqlx::query!(
-            "DELETE FROM user_boosters WHERE expires_at <= $1",
-            at
-        )
-        .execute(&self.pool)
-        .await?;
+        let result = sqlx::query!("DELETE FROM user_boosters WHERE expires_at <= $1", at)
+            .execute(&self.pool)
+            .await?;
         Ok(result.rows_affected())
     }
 }
@@ -690,8 +776,13 @@ impl GamificationRankRepository for SqlxGamificationStore {
             INSERT INTO gamification_ranks (id, name, min_level, max_level, icon, color, sort_order)
             VALUES ($1, $2, $3, $4, $5, $6, $7)
             "#,
-            r.id, r.name, r.min_level as i32, r.max_level.map(|v| v as i32),
-            r.icon, r.color, r.sort_order
+            r.id,
+            r.name,
+            r.min_level as i32,
+            r.max_level.map(|v| v as i32),
+            r.icon,
+            r.color,
+            r.sort_order
         )
         .execute(&self.pool)
         .await?;
@@ -706,8 +797,13 @@ impl GamificationRankRepository for SqlxGamificationStore {
                 color = $6, sort_order = $7, updated_at = NOW()
             WHERE id = $1
             "#,
-            r.id, r.name, r.min_level as i32, r.max_level.map(|v| v as i32),
-            r.icon, r.color, r.sort_order
+            r.id,
+            r.name,
+            r.min_level as i32,
+            r.max_level.map(|v| v as i32),
+            r.icon,
+            r.color,
+            r.sort_order
         )
         .execute(&self.pool)
         .await?;
@@ -759,7 +855,12 @@ impl SpecialRankRepository for SqlxGamificationStore {
             INSERT INTO special_ranks (id, name, description, icon, color, sort_order)
             VALUES ($1, $2, $3, $4, $5, $6)
             "#,
-            r.id, r.name, r.description, r.icon, r.color, r.sort_order
+            r.id,
+            r.name,
+            r.description,
+            r.icon,
+            r.color,
+            r.sort_order
         )
         .execute(&self.pool)
         .await?;
@@ -774,7 +875,12 @@ impl SpecialRankRepository for SqlxGamificationStore {
                 sort_order = $6, updated_at = NOW()
             WHERE id = $1
             "#,
-            r.id, r.name, r.description, r.icon, r.color, r.sort_order
+            r.id,
+            r.name,
+            r.description,
+            r.icon,
+            r.color,
+            r.sort_order
         )
         .execute(&self.pool)
         .await?;
@@ -795,7 +901,9 @@ impl SpecialRankRepository for SqlxGamificationStore {
             VALUES ($1, $2, $3)
             ON CONFLICT (user_id, special_rank_id) DO NOTHING
             "#,
-            user_id, rank_id, granted_by
+            user_id,
+            rank_id,
+            granted_by
         )
         .execute(&self.pool)
         .await?;
@@ -805,7 +913,8 @@ impl SpecialRankRepository for SqlxGamificationStore {
     async fn remove_from_user(&self, user_id: Uuid, rank_id: Uuid) -> Result<()> {
         sqlx::query!(
             "DELETE FROM user_special_ranks WHERE user_id = $1 AND special_rank_id = $2",
-            user_id, rank_id
+            user_id,
+            rank_id
         )
         .execute(&self.pool)
         .await?;

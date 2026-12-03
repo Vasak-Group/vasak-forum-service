@@ -1,6 +1,8 @@
 //! Repository traits for the authentication module.
 
-use crate::domain::{AdminUser, PaginatedResponse, PaginationParams, UpdateUserRequest, User, UserProfile, UserRole};
+use crate::domain::{
+    AdminUser, PaginatedResponse, PaginationParams, UpdateUserRequest, User, UserProfile, UserRole,
+};
 use anyhow::Result;
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
@@ -41,10 +43,16 @@ pub trait UserRepository: Send + Sync {
 /// Repository for auth-related operations (tokens, etc.)
 #[async_trait]
 pub trait AuthRepository: Send + Sync {
-    async fn store_refresh_token(&self, user_id: Uuid, token_hash: &str, expires_at: DateTime<Utc>) -> Result<()>;
+    async fn store_refresh_token(
+        &self,
+        user_id: Uuid,
+        token_hash: &str,
+        expires_at: DateTime<Utc>,
+    ) -> Result<()>;
     async fn validate_refresh_token(&self, user_id: Uuid, token_hash: &str) -> Result<bool>;
     async fn revoke_refresh_token(&self, user_id: Uuid) -> Result<()>;
     async fn revoke_all_refresh_tokens(&self, user_id: Uuid) -> Result<()>;
-}/// SQLx implementation of all repository traits
+}
+/// SQLx implementation of all repository traits
 pub mod sqlx_store;
 pub use sqlx_store::SqlxAuthStore;

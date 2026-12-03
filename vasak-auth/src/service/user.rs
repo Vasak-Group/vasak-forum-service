@@ -1,8 +1,8 @@
 //! User management service.
 
 use crate::domain::{
-    AdminUser, AuthResponse, LoginRequest, PaginationParams, RegisterRequest, UpdateUserRequest, User,
-    UserProfile, UserRole,
+    AdminUser, AuthResponse, LoginRequest, PaginationParams, RegisterRequest, UpdateUserRequest,
+    User, UserProfile, UserRole,
 };
 use crate::events::EventPublisher;
 use crate::service::auth::AuthService;
@@ -78,7 +78,8 @@ impl UserService {
         self.emit_gamification_event(vasak_gamification::GamificationEvent::UserRegistered {
             user_id: user.id,
             timestamp: chrono::Utc::now(),
-        }).await;
+        })
+        .await;
 
         Ok(AuthResponse {
             access_token,
@@ -100,7 +101,10 @@ impl UserService {
             return Err(anyhow!("Account is deactivated"));
         }
 
-        if !self.auth.verify_password(&req.password, &user.password_hash)? {
+        if !self
+            .auth
+            .verify_password(&req.password, &user.password_hash)?
+        {
             return Err(anyhow!("Invalid credentials"));
         }
 
@@ -110,7 +114,8 @@ impl UserService {
         self.emit_gamification_event(vasak_gamification::GamificationEvent::UserLoggedIn {
             user_id: user.id,
             timestamp: chrono::Utc::now(),
-        }).await;
+        })
+        .await;
 
         Ok(AuthResponse {
             access_token,
@@ -206,7 +211,11 @@ impl UserService {
         Ok(())
     }
 
-    pub async fn search_users(&self, query: &str, limit: i64) -> Result<Vec<crate::domain::UserProfile>> {
+    pub async fn search_users(
+        &self,
+        query: &str,
+        limit: i64,
+    ) -> Result<Vec<crate::domain::UserProfile>> {
         self.user_repo.search(query, limit).await
     }
 
