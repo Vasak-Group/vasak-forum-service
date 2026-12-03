@@ -70,6 +70,10 @@ impl UserService {
             last_login_at: None,
             created_at: now,
             updated_at: now,
+            total_xp: 0,
+            current_level: 1,
+            streak_days: 0,
+            last_activity_at: None,
         };
 
         let user = self.user_repo.create(&user).await?;
@@ -158,6 +162,13 @@ impl UserService {
             .await?
             .ok_or_else(|| anyhow!("User not found"))?;
         Ok(user.into())
+    }
+
+    pub async fn get_gamification_profile(&self, user_id: Uuid) -> Result<GamificationProfile> {
+        self.user_repo
+            .get_gamification_profile(user_id)
+            .await?
+            .ok_or_else(|| anyhow!("User not found"))
     }
 
     // El extractor de autenticación usa esto: una cuenta desactivada pierde el

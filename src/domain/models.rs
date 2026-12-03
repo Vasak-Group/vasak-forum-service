@@ -21,6 +21,11 @@ pub struct User {
     pub last_login_at: Option<DateTime<Utc>>,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
+    // Gamification fields
+    pub total_xp: i64,
+    pub current_level: i32,
+    pub streak_days: i32,
+    pub last_activity_at: Option<DateTime<Utc>>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, sqlx::Type, ToSchema)]
@@ -317,6 +322,10 @@ pub struct UserProfile {
     pub role: UserRole,
     pub is_email_verified: bool,
     pub created_at: DateTime<Utc>,
+    // Gamification summary
+    pub total_xp: i64,
+    pub current_level: i32,
+    pub streak_days: i32,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
@@ -331,6 +340,10 @@ pub struct AdminUser {
     pub is_email_verified: bool,
     pub is_active: bool,
     pub created_at: DateTime<Utc>,
+    // Gamification summary
+    pub total_xp: i64,
+    pub current_level: i32,
+    pub streak_days: i32,
 }
 
 impl From<User> for AdminUser {
@@ -346,6 +359,9 @@ impl From<User> for AdminUser {
             is_email_verified: user.is_email_verified,
             is_active: user.is_active,
             created_at: user.created_at,
+            total_xp: user.total_xp,
+            current_level: user.current_level,
+            streak_days: user.streak_days,
         }
     }
 }
@@ -362,8 +378,55 @@ impl From<User> for UserProfile {
             role: user.role,
             is_email_verified: user.is_email_verified,
             created_at: user.created_at,
+            total_xp: user.total_xp,
+            current_level: user.current_level,
+            streak_days: user.streak_days,
         }
     }
+}
+
+/// Detailed gamification profile for a user
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+pub struct GamificationProfile {
+    pub user_id: Uuid,
+    pub total_xp: i64,
+    pub current_level: i32,
+    pub xp_to_next_level: i64,
+    pub streak_days: i32,
+    pub last_activity_at: Option<DateTime<Utc>>,
+    pub last_login_at: Option<DateTime<Utc>>,
+    pub gamification_rank: Option<GamificationRankInfo>,
+    pub special_ranks: Vec<SpecialRankInfo>,
+    pub recent_achievements: Vec<AchievementInfo>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+pub struct GamificationRankInfo {
+    pub name: String,
+    pub min_level: i32,
+    pub max_level: Option<i32>,
+    pub icon: Option<String>,
+    pub color: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+pub struct SpecialRankInfo {
+    pub name: String,
+    pub description: Option<String>,
+    pub icon: Option<String>,
+    pub color: Option<String>,
+    pub granted_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+pub struct AchievementInfo {
+    pub id: Uuid,
+    pub name: String,
+    pub description: String,
+    pub icon_url: Option<String>,
+    pub tier: i32, // 1=bronze, 2=silver, 3=gold
+    pub xp_reward: i64,
+    pub unlocked_at: DateTime<Utc>,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -545,6 +608,10 @@ mod tests {
             last_login_at: None,
             created_at: now,
             updated_at: now,
+            total_xp: 0,
+            current_level: 1,
+            streak_days: 0,
+            last_activity_at: None,
         }
     }
 

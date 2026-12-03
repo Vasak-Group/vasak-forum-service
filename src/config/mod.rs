@@ -114,7 +114,7 @@ impl Default for AppConfig {
                 workers: num_cpus::get(),
             },
             database: DatabaseConfig {
-                url: "postgres://postgres:postgres@localhost:5432/vasak_forum".to_string(),
+                url: "postgres://postgres:changeme@localhost:5432/vasak_forum".to_string(),
                 max_connections: 20,
                 min_connections: 5,
                 acquire_timeout: 30,
