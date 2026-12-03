@@ -22,6 +22,8 @@ pub mod prelude {
     pub use crate::config::load_config;
     pub use crate::domain::*;
     pub use crate::engine::{GamificationEngine, GamificationEngineImpl, UserRanksDisplay};
-    pub use crate::events::{EventPublisher, GamificationEvent, InMemoryEventBus, NoopEventPublisher};
+    pub use crate::events::{
+        EventPublisher, GamificationEvent, InMemoryEventBus, NoopEventPublisher,
+    };
     pub use crate::repository::*;
 }

@@ -1,11 +1,11 @@
 //! Events for the authentication module.
 
 use crate::domain::UserRole;
-use vasak_gamification::GamificationEvent;
 use anyhow::Result;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
+use vasak_gamification::GamificationEvent;
 
 /// Event publisher trait - implemented by the service that wants to receive events
 #[async_trait::async_trait]
@@ -29,7 +29,10 @@ pub struct InMemoryEventBus {
 }
 
 impl InMemoryEventBus {
-    pub fn new() -> (Self, tokio::sync::mpsc::UnboundedReceiver<GamificationEvent>) {
+    pub fn new() -> (
+        Self,
+        tokio::sync::mpsc::UnboundedReceiver<GamificationEvent>,
+    ) {
         let (sender, receiver) = tokio::sync::mpsc::unbounded_channel();
         (Self { sender }, receiver)
     }
@@ -38,7 +41,9 @@ impl InMemoryEventBus {
 #[async_trait::async_trait]
 impl EventPublisher for InMemoryEventBus {
     async fn publish(&self, event: GamificationEvent) -> Result<()> {
-        self.sender.send(event).map_err(|e| anyhow::anyhow!("Event bus closed: {}", e))
+        self.sender
+            .send(event)
+            .map_err(|e| anyhow::anyhow!("Event bus closed: {}", e))
     }
 }
 

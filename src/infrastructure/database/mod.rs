@@ -33,9 +33,9 @@ pub mod repositories {
 
     // Re-export domain types for use in repository implementations (also brings into module scope)
     pub use crate::domain::models::{
-        ReactionType, PostReaction, ThreadReaction, Notification, ThreadWatch, UserWatch,
-        ThreadPrefix, NotificationListParams, PaginationParams, PaginatedResponse,
-        ThreadType, VoteType, ReportTarget, ReportStatus, UserRole,
+        Notification, NotificationListParams, PaginatedResponse, PaginationParams, PostReaction,
+        ReactionType, ReportStatus, ReportTarget, ThreadPrefix, ThreadReaction, ThreadType,
+        ThreadWatch, UserRole, UserWatch, VoteType,
     };
 
     pub struct UserRepository {
@@ -251,7 +251,10 @@ pub mod repositories {
             Ok(())
         }
 
-        pub async fn get_gamification_profile(&self, id: Uuid) -> Result<Option<crate::domain::models::GamificationProfile>> {
+        pub async fn get_gamification_profile(
+            &self,
+            id: Uuid,
+        ) -> Result<Option<crate::domain::models::GamificationProfile>> {
             // Get base user data with gamification fields
             let user_row = sqlx::query(
                 "SELECT id, total_xp, current_level, streak_days, last_activity_at, last_login_at FROM users WHERE id = $1"
@@ -626,7 +629,7 @@ pub mod repositories {
 
         pub async fn list_by_category(&self, category_id: Uuid) -> Result<Vec<ThreadPrefix>> {
             let rows = sqlx::query(
-                "SELECT * FROM thread_prefixes WHERE category_id = $1 ORDER BY sort_order, name"
+                "SELECT * FROM thread_prefixes WHERE category_id = $1 ORDER BY sort_order, name",
             )
             .bind(category_id)
             .fetch_all(&self.pool)
@@ -642,16 +645,25 @@ pub mod repositories {
             Ok(row.map(|r| Self::row_to_prefix(&r)))
         }
 
-        pub async fn find_by_slug(&self, category_id: Uuid, slug: &str) -> Result<Option<ThreadPrefix>> {
-            let row = sqlx::query("SELECT * FROM thread_prefixes WHERE category_id = $1 AND slug = $2")
-                .bind(category_id)
-                .bind(slug)
-                .fetch_optional(&self.pool)
-                .await?;
+        pub async fn find_by_slug(
+            &self,
+            category_id: Uuid,
+            slug: &str,
+        ) -> Result<Option<ThreadPrefix>> {
+            let row =
+                sqlx::query("SELECT * FROM thread_prefixes WHERE category_id = $1 AND slug = $2")
+                    .bind(category_id)
+                    .bind(slug)
+                    .fetch_optional(&self.pool)
+                    .await?;
             Ok(row.map(|r| Self::row_to_prefix(&r)))
         }
 
-        pub async fn update(&self, id: Uuid, req: &crate::domain::models::ThreadPrefixUpdateRequest) -> Result<ThreadPrefix> {
+        pub async fn update(
+            &self,
+            id: Uuid,
+            req: &crate::domain::models::ThreadPrefixUpdateRequest,
+        ) -> Result<ThreadPrefix> {
             let row = sqlx::query(
                 r#"
                 UPDATE thread_prefixes
@@ -1111,7 +1123,11 @@ pub mod repositories {
             Ok(Self::row_to_post(&row))
         }
 
-        pub async fn find_by_id(&self, id: Uuid, current_user_id: Option<Uuid>) -> Result<Option<PostWithAuthor>> {
+        pub async fn find_by_id(
+            &self,
+            id: Uuid,
+            current_user_id: Option<Uuid>,
+        ) -> Result<Option<PostWithAuthor>> {
             let row = sqlx::query(
                 r#"
                 SELECT 
@@ -1232,12 +1248,17 @@ pub mod repositories {
         }
 
         // Vote on a post (up/down)
-        pub async fn vote_post(&self, post_id: Uuid, user_id: Uuid, vote_type: VoteType) -> Result<()> {
+        pub async fn vote_post(
+            &self,
+            post_id: Uuid,
+            user_id: Uuid,
+            vote_type: VoteType,
+        ) -> Result<()> {
             let mut tx = self.pool.begin().await?;
 
             // Check if user already voted
             let existing: Option<VoteType> = sqlx::query_scalar(
-                "SELECT vote_type FROM post_votes WHERE post_id = $1 AND user_id = $2"
+                "SELECT vote_type FROM post_votes WHERE post_id = $1 AND user_id = $2",
             )
             .bind(post_id)
             .bind(user_id)
@@ -1261,21 +1282,25 @@ pub mod repositories {
                                 .await?;
                         }
                         VoteType::Down => {
-                            sqlx::query("UPDATE posts SET down_votes = down_votes - 1 WHERE id = $1")
-                                .bind(post_id)
-                                .execute(&mut *tx)
-                                .await?;
+                            sqlx::query(
+                                "UPDATE posts SET down_votes = down_votes - 1 WHERE id = $1",
+                            )
+                            .bind(post_id)
+                            .execute(&mut *tx)
+                            .await?;
                         }
                     }
                 }
                 (Some(existing_vote), new_vote) if existing_vote != new_vote => {
                     // Change vote
-                    sqlx::query("UPDATE post_votes SET vote_type = $1 WHERE post_id = $2 AND user_id = $3")
-                        .bind(vote_type)
-                        .bind(post_id)
-                        .bind(user_id)
-                        .execute(&mut *tx)
-                        .await?;
+                    sqlx::query(
+                        "UPDATE post_votes SET vote_type = $1 WHERE post_id = $2 AND user_id = $3",
+                    )
+                    .bind(vote_type)
+                    .bind(post_id)
+                    .bind(user_id)
+                    .execute(&mut *tx)
+                    .await?;
                     // Decrement old, increment new
                     match existing_vote {
                         VoteType::Up => {
@@ -1285,10 +1310,12 @@ pub mod repositories {
                                 .await?;
                         }
                         VoteType::Down => {
-                            sqlx::query("UPDATE posts SET down_votes = down_votes - 1 WHERE id = $1")
-                                .bind(post_id)
-                                .execute(&mut *tx)
-                                .await?;
+                            sqlx::query(
+                                "UPDATE posts SET down_votes = down_votes - 1 WHERE id = $1",
+                            )
+                            .bind(post_id)
+                            .execute(&mut *tx)
+                            .await?;
                         }
                     }
                     match vote_type {
@@ -1299,10 +1326,12 @@ pub mod repositories {
                                 .await?;
                         }
                         VoteType::Down => {
-                            sqlx::query("UPDATE posts SET down_votes = down_votes + 1 WHERE id = $1")
-                                .bind(post_id)
-                                .execute(&mut *tx)
-                                .await?;
+                            sqlx::query(
+                                "UPDATE posts SET down_votes = down_votes + 1 WHERE id = $1",
+                            )
+                            .bind(post_id)
+                            .execute(&mut *tx)
+                            .await?;
                         }
                     }
                 }
@@ -1326,10 +1355,12 @@ pub mod repositories {
                                 .await?;
                         }
                         VoteType::Down => {
-                            sqlx::query("UPDATE posts SET down_votes = down_votes + 1 WHERE id = $1")
-                                .bind(post_id)
-                                .execute(&mut *tx)
-                                .await?;
+                            sqlx::query(
+                                "UPDATE posts SET down_votes = down_votes + 1 WHERE id = $1",
+                            )
+                            .bind(post_id)
+                            .execute(&mut *tx)
+                            .await?;
                         }
                     }
                 }
@@ -1554,7 +1585,12 @@ impl ReactionRepository {
     }
 
     // Post reactions
-    pub async fn add_post_reaction(&self, post_id: Uuid, user_id: Uuid, reaction_type: ReactionType) -> anyhow::Result<()> {
+    pub async fn add_post_reaction(
+        &self,
+        post_id: Uuid,
+        user_id: Uuid,
+        reaction_type: ReactionType,
+    ) -> anyhow::Result<()> {
         sqlx::query(
             r#"
             INSERT INTO post_reactions (post_id, user_id, reaction_type)
@@ -1570,9 +1606,14 @@ impl ReactionRepository {
         Ok(())
     }
 
-    pub async fn remove_post_reaction(&self, post_id: Uuid, user_id: Uuid, reaction_type: ReactionType) -> anyhow::Result<()> {
+    pub async fn remove_post_reaction(
+        &self,
+        post_id: Uuid,
+        user_id: Uuid,
+        reaction_type: ReactionType,
+    ) -> anyhow::Result<()> {
         sqlx::query(
-            "DELETE FROM post_reactions WHERE post_id = $1 AND user_id = $2 AND reaction_type = $3"
+            "DELETE FROM post_reactions WHERE post_id = $1 AND user_id = $2 AND reaction_type = $3",
         )
         .bind(post_id)
         .bind(user_id)
@@ -1583,16 +1624,18 @@ impl ReactionRepository {
     }
 
     pub async fn get_post_reactions(&self, post_id: Uuid) -> anyhow::Result<Vec<PostReaction>> {
-        let rows = sqlx::query(
-            "SELECT * FROM post_reactions WHERE post_id = $1 ORDER BY created_at"
-        )
-        .bind(post_id)
-        .fetch_all(&self.pool)
-        .await?;
+        let rows =
+            sqlx::query("SELECT * FROM post_reactions WHERE post_id = $1 ORDER BY created_at")
+                .bind(post_id)
+                .fetch_all(&self.pool)
+                .await?;
         Ok(rows.iter().map(Self::row_to_post_reaction).collect())
     }
 
-    pub async fn get_post_reaction_counts(&self, post_id: Uuid) -> anyhow::Result<serde_json::Value> {
+    pub async fn get_post_reaction_counts(
+        &self,
+        post_id: Uuid,
+    ) -> anyhow::Result<serde_json::Value> {
         let rows = sqlx::query(
             r#"
             SELECT reaction_type, COUNT(*) as count
@@ -1610,14 +1653,21 @@ impl ReactionRepository {
             use sqlx::Row;
             let reaction_type: String = row.get("reaction_type");
             let count: i64 = row.get("count");
-            map.insert(reaction_type, serde_json::Value::Number(serde_json::Number::from(count)));
+            map.insert(
+                reaction_type,
+                serde_json::Value::Number(serde_json::Number::from(count)),
+            );
         }
         Ok(serde_json::Value::Object(map))
     }
 
-    pub async fn get_user_post_reaction(&self, post_id: Uuid, user_id: Uuid) -> anyhow::Result<Option<ReactionType>> {
+    pub async fn get_user_post_reaction(
+        &self,
+        post_id: Uuid,
+        user_id: Uuid,
+    ) -> anyhow::Result<Option<ReactionType>> {
         let reaction_type: Option<String> = sqlx::query_scalar(
-            "SELECT reaction_type FROM post_reactions WHERE post_id = $1 AND user_id = $2"
+            "SELECT reaction_type FROM post_reactions WHERE post_id = $1 AND user_id = $2",
         )
         .bind(post_id)
         .bind(user_id)
@@ -1626,9 +1676,13 @@ impl ReactionRepository {
         Ok(reaction_type.and_then(|s| s.parse().ok()))
     }
 
-    pub async fn get_user_thread_reaction(&self, thread_id: Uuid, user_id: Uuid) -> anyhow::Result<Option<ReactionType>> {
+    pub async fn get_user_thread_reaction(
+        &self,
+        thread_id: Uuid,
+        user_id: Uuid,
+    ) -> anyhow::Result<Option<ReactionType>> {
         let reaction_type: Option<String> = sqlx::query_scalar(
-            "SELECT reaction_type FROM thread_reactions WHERE thread_id = $1 AND user_id = $2"
+            "SELECT reaction_type FROM thread_reactions WHERE thread_id = $1 AND user_id = $2",
         )
         .bind(thread_id)
         .bind(user_id)
@@ -1638,7 +1692,12 @@ impl ReactionRepository {
     }
 
     // Thread reactions
-    pub async fn add_thread_reaction(&self, thread_id: Uuid, user_id: Uuid, reaction_type: ReactionType) -> anyhow::Result<()> {
+    pub async fn add_thread_reaction(
+        &self,
+        thread_id: Uuid,
+        user_id: Uuid,
+        reaction_type: ReactionType,
+    ) -> anyhow::Result<()> {
         sqlx::query(
             r#"
             INSERT INTO thread_reactions (thread_id, user_id, reaction_type)
@@ -1654,7 +1713,12 @@ impl ReactionRepository {
         Ok(())
     }
 
-    pub async fn remove_thread_reaction(&self, thread_id: Uuid, user_id: Uuid, reaction_type: ReactionType) -> anyhow::Result<()> {
+    pub async fn remove_thread_reaction(
+        &self,
+        thread_id: Uuid,
+        user_id: Uuid,
+        reaction_type: ReactionType,
+    ) -> anyhow::Result<()> {
         sqlx::query(
             "DELETE FROM thread_reactions WHERE thread_id = $1 AND user_id = $2 AND reaction_type = $3"
         )
@@ -1666,7 +1730,10 @@ impl ReactionRepository {
         Ok(())
     }
 
-    pub async fn get_thread_reaction_counts(&self, thread_id: Uuid) -> anyhow::Result<serde_json::Value> {
+    pub async fn get_thread_reaction_counts(
+        &self,
+        thread_id: Uuid,
+    ) -> anyhow::Result<serde_json::Value> {
         let rows = sqlx::query(
             r#"
             SELECT reaction_type, COUNT(*) as count
@@ -1684,7 +1751,10 @@ impl ReactionRepository {
             use sqlx::Row;
             let reaction_type: String = row.get("reaction_type");
             let count: i64 = row.get("count");
-            map.insert(reaction_type, serde_json::Value::Number(serde_json::Number::from(count)));
+            map.insert(
+                reaction_type,
+                serde_json::Value::Number(serde_json::Number::from(count)),
+            );
         }
         Ok(serde_json::Value::Object(map))
     }
@@ -1742,10 +1812,13 @@ impl NotificationRepository {
             "WHERE user_id = $1"
         };
 
-        let total: i64 = sqlx::query_scalar(&format!("SELECT COUNT(*) FROM notifications {}", where_clause))
-            .bind(user_id)
-            .fetch_one(&self.pool)
-            .await?;
+        let total: i64 = sqlx::query_scalar(&format!(
+            "SELECT COUNT(*) FROM notifications {}",
+            where_clause
+        ))
+        .bind(user_id)
+        .fetch_one(&self.pool)
+        .await?;
 
         let query = format!(
             r#"
@@ -1765,12 +1838,17 @@ impl NotificationRepository {
             .await?;
 
         let data = rows.iter().map(Self::row_to_notification).collect();
-        Ok(PaginatedResponse::new(data, total, pagination.page(), pagination.per_page()))
+        Ok(PaginatedResponse::new(
+            data,
+            total,
+            pagination.page(),
+            pagination.per_page(),
+        ))
     }
 
     pub async fn get_unread_count(&self, user_id: Uuid) -> anyhow::Result<i64> {
         let count: i64 = sqlx::query_scalar(
-            "SELECT COUNT(*) FROM notifications WHERE user_id = $1 AND read_at IS NULL"
+            "SELECT COUNT(*) FROM notifications WHERE user_id = $1 AND read_at IS NULL",
         )
         .bind(user_id)
         .fetch_one(&self.pool)
@@ -1789,7 +1867,11 @@ impl NotificationRepository {
         Ok(())
     }
 
-    pub async fn mark_multiple_as_read(&self, notification_ids: &[Uuid], user_id: Uuid) -> anyhow::Result<()> {
+    pub async fn mark_multiple_as_read(
+        &self,
+        notification_ids: &[Uuid],
+        user_id: Uuid,
+    ) -> anyhow::Result<()> {
         sqlx::query(
             "UPDATE notifications SET read_at = NOW() WHERE id = ANY($1) AND user_id = $2 AND read_at IS NULL"
         )
@@ -1825,7 +1907,11 @@ impl WatchRepository {
     }
 
     // Thread watches
-    pub async fn watch_thread(&self, thread_id: Uuid, user_id: Uuid) -> anyhow::Result<ThreadWatch> {
+    pub async fn watch_thread(
+        &self,
+        thread_id: Uuid,
+        user_id: Uuid,
+    ) -> anyhow::Result<ThreadWatch> {
         use uuid::Uuid;
         let row = sqlx::query(
             r#"
@@ -1841,12 +1927,14 @@ impl WatchRepository {
         .bind(chrono::Utc::now())
         .fetch_optional(&self.pool)
         .await?;
-        Ok(row.map(|r| Self::row_to_thread_watch(&r)).unwrap_or_else(|| ThreadWatch {
-            id: Uuid::new_v4(),
-            thread_id,
-            user_id,
-            created_at: chrono::Utc::now(),
-        }))
+        Ok(row
+            .map(|r| Self::row_to_thread_watch(&r))
+            .unwrap_or_else(|| ThreadWatch {
+                id: Uuid::new_v4(),
+                thread_id,
+                user_id,
+                created_at: chrono::Utc::now(),
+            }))
     }
 
     pub async fn unwatch_thread(&self, thread_id: Uuid, user_id: Uuid) -> anyhow::Result<()> {
@@ -1860,7 +1948,7 @@ impl WatchRepository {
 
     pub async fn is_watching_thread(&self, thread_id: Uuid, user_id: Uuid) -> anyhow::Result<bool> {
         let exists: bool = sqlx::query_scalar(
-            "SELECT EXISTS(SELECT 1 FROM thread_watches WHERE thread_id = $1 AND user_id = $2)"
+            "SELECT EXISTS(SELECT 1 FROM thread_watches WHERE thread_id = $1 AND user_id = $2)",
         )
         .bind(thread_id)
         .bind(user_id)
@@ -1879,15 +1967,20 @@ impl WatchRepository {
     }
 
     pub async fn get_user_thread_watches(&self, user_id: Uuid) -> anyhow::Result<Vec<ThreadWatch>> {
-        let rows = sqlx::query("SELECT * FROM thread_watches WHERE user_id = $1 ORDER BY created_at DESC")
-            .bind(user_id)
-            .fetch_all(&self.pool)
-            .await?;
+        let rows =
+            sqlx::query("SELECT * FROM thread_watches WHERE user_id = $1 ORDER BY created_at DESC")
+                .bind(user_id)
+                .fetch_all(&self.pool)
+                .await?;
         Ok(rows.iter().map(Self::row_to_thread_watch).collect())
     }
 
     // User watches
-    pub async fn watch_user(&self, watcher_id: Uuid, watched_id: Uuid) -> anyhow::Result<UserWatch> {
+    pub async fn watch_user(
+        &self,
+        watcher_id: Uuid,
+        watched_id: Uuid,
+    ) -> anyhow::Result<UserWatch> {
         use uuid::Uuid;
         let row = sqlx::query(
             r#"
@@ -1903,12 +1996,14 @@ impl WatchRepository {
         .bind(chrono::Utc::now())
         .fetch_optional(&self.pool)
         .await?;
-        Ok(row.map(|r| Self::row_to_user_watch(&r)).unwrap_or_else(|| UserWatch {
-            id: Uuid::new_v4(),
-            watcher_id,
-            watched_id,
-            created_at: chrono::Utc::now(),
-        }))
+        Ok(row
+            .map(|r| Self::row_to_user_watch(&r))
+            .unwrap_or_else(|| UserWatch {
+                id: Uuid::new_v4(),
+                watcher_id,
+                watched_id,
+                created_at: chrono::Utc::now(),
+            }))
     }
 
     pub async fn unwatch_user(&self, watcher_id: Uuid, watched_id: Uuid) -> anyhow::Result<()> {
@@ -1920,9 +2015,13 @@ impl WatchRepository {
         Ok(())
     }
 
-    pub async fn is_watching_user(&self, watcher_id: Uuid, watched_id: Uuid) -> anyhow::Result<bool> {
+    pub async fn is_watching_user(
+        &self,
+        watcher_id: Uuid,
+        watched_id: Uuid,
+    ) -> anyhow::Result<bool> {
         let exists: bool = sqlx::query_scalar(
-            "SELECT EXISTS(SELECT 1 FROM user_watches WHERE watcher_id = $1 AND watched_id = $2)"
+            "SELECT EXISTS(SELECT 1 FROM user_watches WHERE watcher_id = $1 AND watched_id = $2)",
         )
         .bind(watcher_id)
         .bind(watched_id)
@@ -1953,11 +2052,11 @@ impl WatchRepository {
 }
 
 // Re-export all repository types from the repositories module
-pub use self::repositories::UserRepository;
 pub use self::repositories::CategoryRepository;
-pub use self::repositories::ThreadRepository;
-pub use self::repositories::ThreadPrefixRepository;
 pub use self::repositories::PostRepository;
 pub use self::repositories::ReportRepository;
+pub use self::repositories::ThreadPrefixRepository;
+pub use self::repositories::ThreadRepository;
+pub use self::repositories::UserRepository;
 
 // Top-level repositories are already public and accessible directly

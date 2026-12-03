@@ -1,13 +1,9 @@
 use crate::application::handlers::{
-    search,
-    add_post_reaction, add_thread_reaction,
-    list_notifications, get_notifications_summary, mark_notification_read, mark_notifications_read,
-    watch_thread, unwatch_thread, get_thread_watch_status, watch_user, unwatch_user,
-    *,
+    add_post_reaction, add_thread_reaction, get_notifications_summary, get_thread_watch_status,
+    list_notifications, mark_notification_read, mark_notifications_read, search, unwatch_thread,
+    unwatch_user, watch_thread, watch_user, *,
 };
-use crate::application::services::{
-    NotificationService, ReactionService, WatchService,
-};
+use crate::application::services::{NotificationService, ReactionService, WatchService};
 use crate::infrastructure::database::{
     NotificationRepository, ReactionRepository, WatchRepository,
 };
@@ -197,7 +193,10 @@ pub fn create_router(
         .nest("/watches", watch_routes)
         .route("/search", get(search));
 
-    let reaction_service = Arc::new(ReactionService::new(pool.clone(), Some(gamification_engine.clone())));
+    let reaction_service = Arc::new(ReactionService::new(
+        pool.clone(),
+        Some(gamification_engine.clone()),
+    ));
     let notification_service = Arc::new(NotificationService::new(pool.clone()));
     let watch_service = Arc::new(WatchService::new(pool.clone()));
 

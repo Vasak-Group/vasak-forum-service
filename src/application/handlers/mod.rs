@@ -1,5 +1,6 @@
 use crate::application::services::{
-    CategoryService, NotificationService, PostService, ReactionService, ReportService, ThreadService, UserService, WatchService,
+    CategoryService, NotificationService, PostService, ReactionService, ReportService,
+    ThreadService, UserService, WatchService,
 };
 use crate::domain::models::{SearchThreadsParams, *};
 use crate::presentation::extractors::AuthUser;
@@ -662,7 +663,13 @@ pub async fn list_threads(
 ) -> Response {
     match state
         .thread_service
-        .list(params.category_id, &pagination, params.sort.as_deref(), params.thread_type, params.prefix_id)
+        .list(
+            params.category_id,
+            &pagination,
+            params.sort.as_deref(),
+            params.thread_type,
+            params.prefix_id,
+        )
         .await
     {
         Ok(response) => json_response(StatusCode::OK, response),
@@ -914,7 +921,11 @@ pub async fn list_posts(
     Query(pagination): Query<PaginationParams>,
     AuthUser(user): AuthUser,
 ) -> Response {
-    match state.post_service.list(thread_id, &pagination, Some(user.id)).await {
+    match state
+        .post_service
+        .list(thread_id, &pagination, Some(user.id))
+        .await
+    {
         Ok(response) => json_response(StatusCode::OK, response),
         Err(e) => axum::response::IntoResponse::into_response((
             StatusCode::INTERNAL_SERVER_ERROR,
@@ -1417,7 +1428,11 @@ pub async fn add_post_reaction(
         ));
     }
 
-    match state.reaction_service.add_post_reaction(post_id, user.id, req.reaction_type).await {
+    match state
+        .reaction_service
+        .add_post_reaction(post_id, user.id, req.reaction_type)
+        .await
+    {
         Ok(response) => json_response(StatusCode::OK, response),
         Err(e) => server_error(e),
     }
@@ -1452,7 +1467,11 @@ pub async fn add_thread_reaction(
         ));
     }
 
-    match state.reaction_service.add_thread_reaction(thread_id, user.id, req.reaction_type).await {
+    match state
+        .reaction_service
+        .add_thread_reaction(thread_id, user.id, req.reaction_type)
+        .await
+    {
         Ok(response) => json_response(StatusCode::OK, response),
         Err(e) => server_error(e),
     }
@@ -1483,7 +1502,11 @@ pub async fn list_notifications(
         page: params.page,
         per_page: params.per_page,
     };
-    match state.notification_service.list(user.id, &pagination, params.unread_only.unwrap_or(false)).await {
+    match state
+        .notification_service
+        .list(user.id, &pagination, params.unread_only.unwrap_or(false))
+        .await
+    {
         Ok(response) => json_response(StatusCode::OK, response),
         Err(e) => server_error(e),
     }
@@ -1503,7 +1526,11 @@ pub async fn get_notifications_summary(
     State(state): State<AppState>,
     AuthUser(user): AuthUser,
 ) -> Response {
-    match state.notification_service.get_unread_count_summary(user.id).await {
+    match state
+        .notification_service
+        .get_unread_count_summary(user.id)
+        .await
+    {
         Ok(response) => json_response(StatusCode::OK, response),
         Err(e) => server_error(e),
     }
@@ -1557,7 +1584,11 @@ pub async fn mark_notifications_read(
             }),
         ));
     }
-    match state.notification_service.mark_multiple_as_read(&req.notification_ids, user.id).await {
+    match state
+        .notification_service
+        .mark_multiple_as_read(&req.notification_ids, user.id)
+        .await
+    {
         Ok(_) => status_response(StatusCode::OK),
         Err(e) => server_error(e),
     }
@@ -1623,8 +1654,15 @@ pub async fn get_thread_watch_status(
     AuthUser(user): AuthUser,
     Path(thread_id): Path<Uuid>,
 ) -> Response {
-    match state.watch_service.is_watching_thread(thread_id, user.id).await {
-        Ok(is_watching) => json_response(StatusCode::OK, serde_json::json!({ "is_watching": is_watching })),
+    match state
+        .watch_service
+        .is_watching_thread(thread_id, user.id)
+        .await
+    {
+        Ok(is_watching) => json_response(
+            StatusCode::OK,
+            serde_json::json!({ "is_watching": is_watching }),
+        ),
         Err(e) => server_error(e),
     }
 }
@@ -1646,7 +1684,11 @@ pub async fn watch_user(
     Path(user_id): Path<Uuid>,
 ) -> Response {
     if user.id == user_id {
-        return error_response(StatusCode::BAD_REQUEST, "Cannot watch yourself", "SELF_WATCH");
+        return error_response(
+            StatusCode::BAD_REQUEST,
+            "Cannot watch yourself",
+            "SELF_WATCH",
+        );
     }
     match state.watch_service.watch_user(user.id, user_id).await {
         Ok(watch) => json_response(StatusCode::OK, watch),

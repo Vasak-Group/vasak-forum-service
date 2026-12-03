@@ -73,10 +73,14 @@ mod tests {
     fn test_load_from_file() {
         let dir = tempdir().unwrap();
         let config_path = dir.path().join("gamification.toml");
-        fs::write(&config_path, r#"
+        fs::write(
+            &config_path,
+            r#"
 [xp]
 register = { base_xp = 100, daily_limit = 1, enabled = true }
-"#).unwrap();
+"#,
+        )
+        .unwrap();
 
         let config = load_config(Some(dir.path())).expect("Failed to load config from file");
         assert_eq!(config.xp.register.base_xp, 100); // Overridden

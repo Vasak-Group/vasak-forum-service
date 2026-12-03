@@ -17,7 +17,9 @@ pub mod service;
 pub mod prelude {
     pub use crate::config::load_auth_config;
     pub use crate::domain::*;
-    pub use crate::events::{EventPublisher, InMemoryEventBus, NoopEventPublisher, UserServiceEvent};
-    pub use crate::repo::{UserRepository, AuthRepository, SqlxAuthStore};
-    pub use crate::service::{AuthService, UserService, authorize_admin_change};
+    pub use crate::events::{
+        EventPublisher, InMemoryEventBus, NoopEventPublisher, UserServiceEvent,
+    };
+    pub use crate::repo::{AuthRepository, SqlxAuthStore, UserRepository};
+    pub use crate::service::{authorize_admin_change, AuthService, UserService};
 }

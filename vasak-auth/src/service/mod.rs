@@ -4,4 +4,4 @@ pub mod auth;
 pub mod user;
 
 pub use auth::AuthService;
-pub use user::{UserService, authorize_admin_change};
+pub use user::{authorize_admin_change, UserService};

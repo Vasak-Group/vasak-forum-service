@@ -1,6 +1,6 @@
 //! Configuration loading for the authentication module.
 
-use crate::domain::{JwtConfig, DatabaseConfig, RedisConfig, ServerConfig};
+use crate::domain::{DatabaseConfig, JwtConfig, RedisConfig, ServerConfig};
 use anyhow::Result;
 use config::{Config, Environment, File};
 use std::path::Path;
@@ -8,7 +8,9 @@ use std::path::Path;
 const DEFAULT_AUTH_TOML_STR: &str = include_str!("default_auth.toml");
 
 /// Load authentication configuration from files and environment
-pub fn load_auth_config(config_dir: Option<&Path>) -> Result<(JwtConfig, DatabaseConfig, RedisConfig, ServerConfig)> {
+pub fn load_auth_config(
+    config_dir: Option<&Path>,
+) -> Result<(JwtConfig, DatabaseConfig, RedisConfig, ServerConfig)> {
     let mut builder = Config::builder();
 
     // Default config
@@ -33,7 +35,7 @@ pub fn load_auth_config(config_dir: Option<&Path>) -> Result<(JwtConfig, Databas
     );
 
     let config = builder.build()?;
-    
+
     let jwt: JwtConfig = config.get("jwt")?;
     let database: DatabaseConfig = config.get("database")?;
     let redis: RedisConfig = config.get("redis")?;
@@ -75,9 +77,13 @@ mod tests {
 
     #[test]
     fn test_load_default_config() {
-        let (jwt, database, redis, server) = load_auth_config(None).expect("Failed to load default config");
+        let (jwt, database, redis, server) =
+            load_auth_config(None).expect("Failed to load default config");
         assert_eq!(jwt.issuer, "vasakos");
-        assert_eq!(database.url, "postgres://postgres:changeme@localhost:5432/vasak_forum");
+        assert_eq!(
+            database.url,
+            "postgres://postgres:changeme@localhost:5432/vasak_forum"
+        );
         assert_eq!(redis.url, "redis://localhost:6379");
         assert_eq!(server.host, "0.0.0.0");
         assert_eq!(server.port, 3000);
@@ -87,13 +93,21 @@ mod tests {
     fn test_load_from_file() {
         let dir = tempdir().unwrap();
         let config_path = dir.path().join("auth.toml");
-        fs::write(&config_path, r#"
+        fs::write(
+            &config_path,
+            r#"
 [jwt]
 secret = "custom-secret"
-"#).unwrap();
+"#,
+        )
+        .unwrap();
 
-        let (jwt, database, _redis, _server) = load_auth_config(Some(dir.path())).expect("Failed to load config from file");
+        let (jwt, database, _redis, _server) =
+            load_auth_config(Some(dir.path())).expect("Failed to load config from file");
         assert_eq!(jwt.secret, "custom-secret"); // Overridden
-        assert_eq!(database.url, "postgres://postgres:changeme@localhost:5432/vasak_forum"); // From defaults
+        assert_eq!(
+            database.url,
+            "postgres://postgres:changeme@localhost:5432/vasak_forum"
+        ); // From defaults
     }
 }

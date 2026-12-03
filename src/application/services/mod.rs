@@ -2,9 +2,12 @@ use crate::domain::models::*;
 use crate::infrastructure::auth::AuthService;
 use crate::infrastructure::cache::MemoryCache;
 use crate::infrastructure::database::repositories::{
-    CategoryRepository, PostRepository, ReportRepository, ThreadPrefixRepository, ThreadRepository, UserRepository,
+    CategoryRepository, PostRepository, ReportRepository, ThreadPrefixRepository, ThreadRepository,
+    UserRepository,
 };
-use crate::infrastructure::database::{NotificationRepository, ReactionRepository, WatchRepository};
+use crate::infrastructure::database::{
+    NotificationRepository, ReactionRepository, WatchRepository,
+};
 use anyhow::{anyhow, Result};
 use chrono::Utc;
 use sqlx::PgPool;
@@ -81,10 +84,13 @@ impl UserService {
         let (access_token, refresh_token) = self.auth.generate_token_pair(&user)?;
 
         // Emit gamification event for registration
-        self.emit_gamification_event(vasak_gamification::events::GamificationEvent::UserRegistered {
-            user_id: user.id,
-            timestamp: Utc::now(),
-        }).await;
+        self.emit_gamification_event(
+            vasak_gamification::events::GamificationEvent::UserRegistered {
+                user_id: user.id,
+                timestamp: Utc::now(),
+            },
+        )
+        .await;
 
         Ok(AuthResponse {
             access_token,
@@ -118,10 +124,13 @@ impl UserService {
         let (access_token, refresh_token) = self.auth.generate_token_pair(&user)?;
 
         // Emit gamification event for daily login
-        self.emit_gamification_event(vasak_gamification::events::GamificationEvent::UserLoggedIn {
-            user_id: user.id,
-            timestamp: Utc::now(),
-        }).await;
+        self.emit_gamification_event(
+            vasak_gamification::events::GamificationEvent::UserLoggedIn {
+                user_id: user.id,
+                timestamp: Utc::now(),
+            },
+        )
+        .await;
 
         Ok(AuthResponse {
             access_token,
@@ -403,11 +412,7 @@ impl ThreadPrefixService {
         self.prefix_repo.find_by_id(id).await
     }
 
-    pub async fn update(
-        &self,
-        id: Uuid,
-        req: ThreadPrefixUpdateRequest,
-    ) -> Result<ThreadPrefix> {
+    pub async fn update(&self, id: Uuid, req: ThreadPrefixUpdateRequest) -> Result<ThreadPrefix> {
         self.prefix_repo.update(id, &req).await
     }
 
@@ -454,7 +459,7 @@ impl ThreadService {
 
         let slug = Self::generate_slug(&req.title);
         let now = Utc::now();
-        
+
         // Build poll_options JSON if provided
         let poll_options = req.poll_options.map(|opts| {
             serde_json::json!({
@@ -527,7 +532,9 @@ impl ThreadService {
         thread_type: Option<ThreadType>,
         prefix_id: Option<Uuid>,
     ) -> Result<PaginatedResponse<ThreadWithDetails>> {
-        self.thread_repo.list(category_id, pagination, sort, thread_type, prefix_id).await
+        self.thread_repo
+            .list(category_id, pagination, sort, thread_type, prefix_id)
+            .await
     }
 
     pub async fn search(
@@ -665,7 +672,9 @@ impl PostService {
         pagination: &PaginationParams,
         current_user_id: Option<Uuid>,
     ) -> Result<PaginatedResponse<PostWithAuthor>> {
-        self.post_repo.list_by_thread(thread_id, pagination, current_user_id).await
+        self.post_repo
+            .list_by_thread(thread_id, pagination, current_user_id)
+            .await
     }
 
     pub async fn update(
@@ -918,28 +927,50 @@ impl ReactionService {
 
         if existing == Some(reaction_type) {
             // Toggle off - remove reaction
-            self.reaction_repo.remove_post_reaction(post_id, user_id, reaction_type).await?;
+            self.reaction_repo
+                .remove_post_reaction(post_id, user_id, reaction_type)
+                .await?;
         } else if existing.is_some() {
             // Change reaction type
-            self.reaction_repo.remove_post_reaction(post_id, user_id, existing.unwrap()).await?;
-            self.reaction_repo.add_post_reaction(post_id, user_id, reaction_type).await?;
+            self.reaction_repo
+                .remove_post_reaction(post_id, user_id, existing.unwrap())
+                .await?;
+            self.reaction_repo
+                .add_post_reaction(post_id, user_id, reaction_type)
+                .await?;
         } else {
             // New reaction
-            self.reaction_repo.add_post_reaction(post_id, user_id, reaction_type).await?;
+            self.reaction_repo
+                .add_post_reaction(post_id, user_id, reaction_type)
+                .await?;
         }
 
         // Get updated counts
         let counts = self.reaction_repo.get_post_reaction_counts(post_id).await?;
-        let user_reaction = self.reaction_repo.get_user_post_reaction(post_id, user_id).await?;
+        let user_reaction = self
+            .reaction_repo
+            .get_user_post_reaction(post_id, user_id)
+            .await?;
 
         // Emit gamification event for reaction received (only for new reactions, not toggles)
         // For simplicity, we emit on add only
-        if counts.get("like").unwrap_or(&serde_json::Value::Null).as_i64().unwrap_or(0) > 0 {
+        if counts
+            .get("like")
+            .unwrap_or(&serde_json::Value::Null)
+            .as_i64()
+            .unwrap_or(0)
+            > 0
+        {
             // Could emit ReactionReceived event here
         }
 
         Ok(ReactionCountsResponse {
-            counts: counts.as_object().unwrap().iter().map(|(k, v)| (k.clone(), v.as_i64().unwrap_or(0))).collect(),
+            counts: counts
+                .as_object()
+                .unwrap()
+                .iter()
+                .map(|(k, v)| (k.clone(), v.as_i64().unwrap_or(0)))
+                .collect(),
             user_reaction,
         })
     }
@@ -956,19 +987,38 @@ impl ReactionService {
             .await?;
 
         if existing == Some(reaction_type) {
-            self.reaction_repo.remove_thread_reaction(thread_id, user_id, reaction_type).await?;
+            self.reaction_repo
+                .remove_thread_reaction(thread_id, user_id, reaction_type)
+                .await?;
         } else if existing.is_some() {
-            self.reaction_repo.remove_thread_reaction(thread_id, user_id, existing.unwrap()).await?;
-            self.reaction_repo.add_thread_reaction(thread_id, user_id, reaction_type).await?;
+            self.reaction_repo
+                .remove_thread_reaction(thread_id, user_id, existing.unwrap())
+                .await?;
+            self.reaction_repo
+                .add_thread_reaction(thread_id, user_id, reaction_type)
+                .await?;
         } else {
-            self.reaction_repo.add_thread_reaction(thread_id, user_id, reaction_type).await?;
+            self.reaction_repo
+                .add_thread_reaction(thread_id, user_id, reaction_type)
+                .await?;
         }
 
-        let counts = self.reaction_repo.get_thread_reaction_counts(thread_id).await?;
-        let user_reaction = self.reaction_repo.get_user_thread_reaction(thread_id, user_id).await?;
+        let counts = self
+            .reaction_repo
+            .get_thread_reaction_counts(thread_id)
+            .await?;
+        let user_reaction = self
+            .reaction_repo
+            .get_user_thread_reaction(thread_id, user_id)
+            .await?;
 
         Ok(ReactionCountsResponse {
-            counts: counts.as_object().unwrap().iter().map(|(k, v)| (k.clone(), v.as_i64().unwrap_or(0))).collect(),
+            counts: counts
+                .as_object()
+                .unwrap()
+                .iter()
+                .map(|(k, v)| (k.clone(), v.as_i64().unwrap_or(0)))
+                .collect(),
             user_reaction,
         })
     }
@@ -997,7 +1047,9 @@ impl NotificationService {
         pagination: &PaginationParams,
         unread_only: bool,
     ) -> Result<PaginatedResponse<Notification>> {
-        self.notification_repo.list(user_id, pagination, unread_only).await
+        self.notification_repo
+            .list(user_id, pagination, unread_only)
+            .await
     }
 
     pub async fn get_unread_count(&self, user_id: Uuid) -> Result<i64> {
@@ -1005,27 +1057,51 @@ impl NotificationService {
     }
 
     pub async fn mark_as_read(&self, notification_id: Uuid, user_id: Uuid) -> Result<()> {
-        self.notification_repo.mark_as_read(notification_id, user_id).await
+        self.notification_repo
+            .mark_as_read(notification_id, user_id)
+            .await
     }
 
-    pub async fn mark_multiple_as_read(&self, notification_ids: &[Uuid], user_id: Uuid) -> Result<()> {
-        self.notification_repo.mark_multiple_as_read(notification_ids, user_id).await
+    pub async fn mark_multiple_as_read(
+        &self,
+        notification_ids: &[Uuid],
+        user_id: Uuid,
+    ) -> Result<()> {
+        self.notification_repo
+            .mark_multiple_as_read(notification_ids, user_id)
+            .await
     }
 
-    pub async fn get_unread_count_summary(&self, user_id: Uuid) -> Result<NotificationsSummaryResponse> {
+    pub async fn get_unread_count_summary(
+        &self,
+        user_id: Uuid,
+    ) -> Result<NotificationsSummaryResponse> {
         let unread_count = self.get_unread_count(user_id).await?;
-        let notifications = self.list(user_id, &PaginationParams { page: Some(1), per_page: Some(10) }, true).await?;
+        let notifications = self
+            .list(
+                user_id,
+                &PaginationParams {
+                    page: Some(1),
+                    per_page: Some(10),
+                },
+                true,
+            )
+            .await?;
         Ok(NotificationsSummaryResponse {
             unread_count,
-            notifications: notifications.data.into_iter().map(|n| NotificationResponse {
-                id: n.id,
-                notification_type: n.notification_type,
-                title: n.title,
-                message: n.message,
-                data: n.data,
-                read_at: n.read_at,
-                created_at: n.created_at,
-            }).collect(),
+            notifications: notifications
+                .data
+                .into_iter()
+                .map(|n| NotificationResponse {
+                    id: n.id,
+                    notification_type: n.notification_type,
+                    title: n.title,
+                    message: n.message,
+                    data: n.data,
+                    read_at: n.read_at,
+                    created_at: n.created_at,
+                })
+                .collect(),
         })
     }
 
@@ -1044,7 +1120,10 @@ impl NotificationService {
             user_id: mentioned_user_id,
             notification_type: "mention".to_string(),
             title: format!("{} te mencionó", actor_username),
-            message: Some(format!("{} te mencionó en \"{}\"", actor_username, thread_title)),
+            message: Some(format!(
+                "{} te mencionó en \"{}\"",
+                actor_username, thread_title
+            )),
             data: Some(serde_json::json!({
                 "actor_id": actor_id,
                 "thread_id": thread_id,
@@ -1075,7 +1154,12 @@ impl NotificationService {
             user_id: target_user_id,
             notification_type: "reaction".to_string(),
             title: format!("{} reaccionó a tu {}", actor_username, content_type),
-            message: Some(format!("{} reaccionó con {} a tu {}", actor_username, reaction_type.to_str(), content_type)),
+            message: Some(format!(
+                "{} reaccionó con {} a tu {}",
+                actor_username,
+                reaction_type.to_str(),
+                content_type
+            )),
             data: Some(serde_json::json!({
                 "actor_id": actor_id,
                 "reaction_type": reaction_type.to_str(),
@@ -1106,7 +1190,10 @@ impl NotificationService {
             user_id: target_user_id,
             notification_type: "reply".to_string(),
             title: format!("{} respondió en \"{}\"", actor_username, thread_title),
-            message: Some(format!("{} respondió en \"{}\"", actor_username, thread_title)),
+            message: Some(format!(
+                "{} respondió en \"{}\"",
+                actor_username, thread_title
+            )),
             data: Some(serde_json::json!({
                 "actor_id": actor_id,
                 "thread_id": thread_id,
@@ -1135,7 +1222,10 @@ impl NotificationService {
             user_id: target_user_id,
             notification_type: "solution".to_string(),
             title: "Tu respuesta fue marcada como solución".to_string(),
-            message: Some(format!("{} marcó tu respuesta como solución en \"{}\"", actor_username, thread_title)),
+            message: Some(format!(
+                "{} marcó tu respuesta como solución en \"{}\"",
+                actor_username, thread_title
+            )),
             data: Some(serde_json::json!({
                 "actor_id": actor_id,
                 "thread_id": thread_id,
@@ -1190,7 +1280,9 @@ impl WatchService {
     }
 
     pub async fn is_watching_user(&self, watcher_id: Uuid, watched_id: Uuid) -> Result<bool> {
-        self.watch_repo.is_watching_user(watcher_id, watched_id).await
+        self.watch_repo
+            .is_watching_user(watcher_id, watched_id)
+            .await
     }
 }
 mod tests {
