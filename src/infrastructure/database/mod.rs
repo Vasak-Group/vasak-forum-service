@@ -581,6 +581,111 @@ pub mod repositories {
         }
     }
 
+    pub struct ThreadPrefixRepository {
+        pool: PgPool,
+    }
+
+    impl ThreadPrefixRepository {
+        pub fn new(pool: PgPool) -> Self {
+            Self { pool }
+        }
+
+        pub async fn create(&self, prefix: &ThreadPrefix) -> Result<ThreadPrefix> {
+            let row = sqlx::query(
+                r#"
+                INSERT INTO thread_prefixes (id, category_id, name, slug, color, is_required, sort_order, created_at, updated_at)
+                VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+                RETURNING *
+                "#,
+            )
+            .bind(prefix.id)
+            .bind(prefix.category_id)
+            .bind(&prefix.name)
+            .bind(&prefix.slug)
+            .bind(&prefix.color)
+            .bind(prefix.is_required)
+            .bind(prefix.sort_order)
+            .bind(prefix.created_at)
+            .bind(prefix.updated_at)
+            .fetch_one(&self.pool)
+            .await?;
+            Ok(Self::row_to_prefix(&row))
+        }
+
+        pub async fn list_by_category(&self, category_id: Uuid) -> Result<Vec<ThreadPrefix>> {
+            let rows = sqlx::query(
+                "SELECT * FROM thread_prefixes WHERE category_id = $1 ORDER BY sort_order, name"
+            )
+            .bind(category_id)
+            .fetch_all(&self.pool)
+            .await?;
+            Ok(rows.iter().map(Self::row_to_prefix).collect())
+        }
+
+        pub async fn find_by_id(&self, id: Uuid) -> Result<Option<ThreadPrefix>> {
+            let row = sqlx::query("SELECT * FROM thread_prefixes WHERE id = $1")
+                .bind(id)
+                .fetch_optional(&self.pool)
+                .await?;
+            Ok(row.map(|r| Self::row_to_prefix(&r)))
+        }
+
+        pub async fn find_by_slug(&self, category_id: Uuid, slug: &str) -> Result<Option<ThreadPrefix>> {
+            let row = sqlx::query("SELECT * FROM thread_prefixes WHERE category_id = $1 AND slug = $2")
+                .bind(category_id)
+                .bind(slug)
+                .fetch_optional(&self.pool)
+                .await?;
+            Ok(row.map(|r| Self::row_to_prefix(&r)))
+        }
+
+        pub async fn update(&self, id: Uuid, req: &crate::domain::models::ThreadPrefixUpdateRequest) -> Result<ThreadPrefix> {
+            let row = sqlx::query(
+                r#"
+                UPDATE thread_prefixes
+                SET name = COALESCE($1, name),
+                    color = COALESCE($2, color),
+                    is_required = COALESCE($3, is_required),
+                    sort_order = COALESCE($4, sort_order),
+                    updated_at = $5
+                WHERE id = $6
+                RETURNING *
+                "#,
+            )
+            .bind(&req.name)
+            .bind(&req.color)
+            .bind(req.is_required)
+            .bind(req.sort_order)
+            .bind(Utc::now())
+            .bind(id)
+            .fetch_one(&self.pool)
+            .await?;
+            Ok(Self::row_to_prefix(&row))
+        }
+
+        pub async fn delete(&self, id: Uuid) -> Result<()> {
+            sqlx::query("DELETE FROM thread_prefixes WHERE id = $1")
+                .bind(id)
+                .execute(&self.pool)
+                .await?;
+            Ok(())
+        }
+
+        fn row_to_prefix(row: &sqlx::postgres::PgRow) -> ThreadPrefix {
+            ThreadPrefix {
+                id: row.get("id"),
+                category_id: row.get("category_id"),
+                name: row.get("name"),
+                slug: row.get("slug"),
+                color: row.get("color"),
+                is_required: row.get("is_required"),
+                sort_order: row.get("sort_order"),
+                created_at: row.get("created_at"),
+                updated_at: row.get("updated_at"),
+            }
+        }
+    }
+
     #[derive(Debug, Serialize)]
     pub struct CategoryWithStats {
         pub id: Uuid,
@@ -618,8 +723,8 @@ pub mod repositories {
         pub async fn create(&self, thread: &Thread) -> Result<Thread> {
             let row = sqlx::query(
                 r#"
-                INSERT INTO threads (id, category_id, author_id, title, slug, content, is_pinned, is_locked, view_count, reply_count, last_activity_at, created_at, updated_at)
-                VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
+                INSERT INTO threads (id, category_id, author_id, title, slug, content, is_pinned, is_locked, view_count, reply_count, last_activity_at, created_at, updated_at, thread_type, prefix_id, solution_post_id, poll_options, poll_closes_at, poll_public_votes)
+                VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19)
                 RETURNING *
                 "#,
             )
@@ -636,6 +741,12 @@ pub mod repositories {
             .bind(thread.last_activity_at)
             .bind(thread.created_at)
             .bind(thread.updated_at)
+            .bind(thread.thread_type)
+            .bind(thread.prefix_id)
+            .bind(thread.solution_post_id)
+            .bind(&thread.poll_options)
+            .bind(thread.poll_closes_at)
+            .bind(thread.poll_public_votes)
             .fetch_one(&self.pool)
             .await?;
             Ok(Self::row_to_thread(&row))
@@ -650,10 +761,14 @@ pub mod repositories {
                     c.slug as category_slug,
                     u.username as author_username,
                     u.display_name as author_display_name,
-                    u.avatar_url as author_avatar_url
+                    u.avatar_url as author_avatar_url,
+                    tp.name as prefix_name,
+                    tp.slug as prefix_slug,
+                    tp.color as prefix_color
                 FROM threads t
                 JOIN categories c ON t.category_id = c.id
                 JOIN users u ON t.author_id = u.id
+                LEFT JOIN thread_prefixes tp ON t.prefix_id = tp.id
                 WHERE t.id = $1
                 "#,
             )
@@ -676,10 +791,14 @@ pub mod repositories {
                     c.slug as category_slug,
                     u.username as author_username,
                     u.display_name as author_display_name,
-                    u.avatar_url as author_avatar_url
+                    u.avatar_url as author_avatar_url,
+                    tp.name as prefix_name,
+                    tp.slug as prefix_slug,
+                    tp.color as prefix_color
                 FROM threads t
                 JOIN categories c ON t.category_id = c.id
                 JOIN users u ON t.author_id = u.id
+                LEFT JOIN thread_prefixes tp ON t.prefix_id = tp.id
                 WHERE c.slug = $1 AND t.slug = $2
                 "#,
             )
@@ -695,16 +814,29 @@ pub mod repositories {
             category_id: Option<Uuid>,
             pagination: &PaginationParams,
             sort: Option<&str>,
+            thread_type: Option<ThreadType>,
+            prefix_id: Option<Uuid>,
         ) -> Result<PaginatedResponse<ThreadWithDetails>> {
             let page = pagination.page();
             let per_page = pagination.per_page();
             let offset = pagination.offset();
             let limit = pagination.limit();
 
-            let where_clause = if let Some(cat_id) = category_id {
-                format!("WHERE t.category_id = '{}'", cat_id)
-            } else {
+            let mut where_conditions = Vec::new();
+            if let Some(cat_id) = category_id {
+                where_conditions.push(format!("t.category_id = '{}'", cat_id));
+            }
+            if let Some(tt) = thread_type {
+                where_conditions.push(format!("t.thread_type = '{}'", tt.to_str()));
+            }
+            if let Some(pid) = prefix_id {
+                where_conditions.push(format!("t.prefix_id = '{}'", pid));
+            }
+
+            let where_clause = if where_conditions.is_empty() {
                 "".to_string()
+            } else {
+                format!("WHERE {}", where_conditions.join(" AND "))
             };
 
             let order_by = match sort {
@@ -728,10 +860,14 @@ pub mod repositories {
                     c.slug as category_slug,
                     u.username as author_username,
                     u.display_name as author_display_name,
-                    u.avatar_url as author_avatar_url
+                    u.avatar_url as author_avatar_url,
+                    tp.name as prefix_name,
+                    tp.slug as prefix_slug,
+                    tp.color as prefix_color
                 FROM threads t
                 JOIN categories c ON t.category_id = c.id
                 JOIN users u ON t.author_id = u.id
+                LEFT JOIN thread_prefixes tp ON t.prefix_id = tp.id
                 {}
                 ORDER BY {}
                 LIMIT $1 OFFSET $2
@@ -801,10 +937,14 @@ pub mod repositories {
                     u.username as author_username,
                     u.display_name as author_display_name,
                     u.avatar_url as author_avatar_url,
+                    tp.name as prefix_name,
+                    tp.slug as prefix_slug,
+                    tp.color as prefix_color,
                     ts_rank_cd(t.search_vector, {}) as rank
                 FROM threads t
                 JOIN categories c ON t.category_id = c.id
                 JOIN users u ON t.author_id = u.id
+                LEFT JOIN thread_prefixes tp ON t.prefix_id = tp.id
                 {}
                 ORDER BY rank DESC, t.is_pinned DESC, t.last_activity_at DESC
                 LIMIT ${} OFFSET ${}
@@ -846,8 +986,10 @@ pub mod repositories {
                     content = COALESCE($2, content),
                     is_pinned = COALESCE($3, is_pinned),
                     is_locked = COALESCE($4, is_locked),
-                    updated_at = $5
-                WHERE id = $6
+                    thread_type = COALESCE($5, thread_type),
+                    prefix_id = COALESCE($6, prefix_id),
+                    updated_at = $7
+                WHERE id = $8
                 RETURNING *
                 "#,
             )
@@ -855,6 +997,8 @@ pub mod repositories {
             .bind(&req.content)
             .bind(req.is_pinned)
             .bind(req.is_locked)
+            .bind(req.thread_type)
+            .bind(req.prefix_id)
             .bind(Utc::now())
             .bind(id)
             .fetch_one(&self.pool)
@@ -885,6 +1029,12 @@ pub mod repositories {
                 last_activity_at: row.get("last_activity_at"),
                 created_at: row.get("created_at"),
                 updated_at: row.get("updated_at"),
+                thread_type: row.get("thread_type"),
+                prefix_id: row.get("prefix_id"),
+                solution_post_id: row.get("solution_post_id"),
+                poll_options: row.get("poll_options"),
+                poll_closes_at: row.get("poll_closes_at"),
+                poll_public_votes: row.get("poll_public_votes"),
             }
         }
 
@@ -896,6 +1046,9 @@ pub mod repositories {
                 author_username: row.get("author_username"),
                 author_display_name: row.get("author_display_name"),
                 author_avatar_url: row.get("author_avatar_url"),
+                prefix_name: row.get("prefix_name"),
+                prefix_slug: row.get("prefix_slug"),
+                prefix_color: row.get("prefix_color"),
             }
         }
     }
@@ -914,8 +1067,8 @@ pub mod repositories {
 
             let row = sqlx::query(
                 r#"
-                INSERT INTO posts (id, thread_id, author_id, content, is_solution, created_at, updated_at)
-                VALUES ($1, $2, $3, $4, $5, $6, $7)
+                INSERT INTO posts (id, thread_id, author_id, content, is_solution, created_at, updated_at, up_votes, down_votes)
+                VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
                 RETURNING *
                 "#,
             )
@@ -926,6 +1079,8 @@ pub mod repositories {
             .bind(post.is_solution)
             .bind(post.created_at)
             .bind(post.updated_at)
+            .bind(post.up_votes)
+            .bind(post.down_votes)
             .fetch_one(&mut *tx)
             .await?;
 
@@ -941,7 +1096,7 @@ pub mod repositories {
             Ok(Self::row_to_post(&row))
         }
 
-        pub async fn find_by_id(&self, id: Uuid) -> Result<Option<PostWithAuthor>> {
+        pub async fn find_by_id(&self, id: Uuid, current_user_id: Option<Uuid>) -> Result<Option<PostWithAuthor>> {
             let row = sqlx::query(
                 r#"
                 SELECT 
@@ -949,13 +1104,16 @@ pub mod repositories {
                     u.username as author_username,
                     u.display_name as author_display_name,
                     u.avatar_url as author_avatar_url,
-                    u.role as author_role
+                    u.role as author_role,
+                    pv.vote_type as user_vote
                 FROM posts p
                 JOIN users u ON p.author_id = u.id
+                LEFT JOIN post_votes pv ON pv.post_id = p.id AND pv.user_id = $2
                 WHERE p.id = $1
                 "#,
             )
             .bind(id)
+            .bind(current_user_id)
             .fetch_optional(&self.pool)
             .await?;
             Ok(row.map(|r| Self::row_to_post_with_author(&r)))
@@ -965,6 +1123,7 @@ pub mod repositories {
             &self,
             thread_id: Uuid,
             pagination: &PaginationParams,
+            current_user_id: Option<Uuid>,
         ) -> Result<PaginatedResponse<PostWithAuthor>> {
             let page = pagination.page();
             let per_page = pagination.per_page();
@@ -983,15 +1142,18 @@ pub mod repositories {
                     u.username as author_username,
                     u.display_name as author_display_name,
                     u.avatar_url as author_avatar_url,
-                    u.role as author_role
+                    u.role as author_role,
+                    pv.vote_type as user_vote
                 FROM posts p
                 JOIN users u ON p.author_id = u.id
+                LEFT JOIN post_votes pv ON pv.post_id = p.id AND pv.user_id = $2
                 WHERE p.thread_id = $1
                 ORDER BY p.created_at ASC
-                LIMIT $2 OFFSET $3
+                LIMIT $3 OFFSET $4
                 "#,
             )
             .bind(thread_id)
+            .bind(current_user_id)
             .bind(limit)
             .bind(offset)
             .fetch_all(&self.pool)
@@ -1054,6 +1216,115 @@ pub mod repositories {
             Ok(())
         }
 
+        // Vote on a post (up/down)
+        pub async fn vote_post(&self, post_id: Uuid, user_id: Uuid, vote_type: VoteType) -> Result<()> {
+            let mut tx = self.pool.begin().await?;
+
+            // Check if user already voted
+            let existing: Option<VoteType> = sqlx::query_scalar(
+                "SELECT vote_type FROM post_votes WHERE post_id = $1 AND user_id = $2"
+            )
+            .bind(post_id)
+            .bind(user_id)
+            .fetch_optional(&mut *tx)
+            .await?;
+
+            match (existing, vote_type) {
+                (Some(existing_vote), new_vote) if existing_vote == new_vote => {
+                    // Remove vote (toggle off)
+                    sqlx::query("DELETE FROM post_votes WHERE post_id = $1 AND user_id = $2")
+                        .bind(post_id)
+                        .bind(user_id)
+                        .execute(&mut *tx)
+                        .await?;
+                    // Decrement count
+                    match new_vote {
+                        VoteType::Up => {
+                            sqlx::query("UPDATE posts SET up_votes = up_votes - 1 WHERE id = $1")
+                                .bind(post_id)
+                                .execute(&mut *tx)
+                                .await?;
+                        }
+                        VoteType::Down => {
+                            sqlx::query("UPDATE posts SET down_votes = down_votes - 1 WHERE id = $1")
+                                .bind(post_id)
+                                .execute(&mut *tx)
+                                .await?;
+                        }
+                    }
+                }
+                (Some(existing_vote), new_vote) if existing_vote != new_vote => {
+                    // Change vote
+                    sqlx::query("UPDATE post_votes SET vote_type = $1 WHERE post_id = $2 AND user_id = $3")
+                        .bind(vote_type)
+                        .bind(post_id)
+                        .bind(user_id)
+                        .execute(&mut *tx)
+                        .await?;
+                    // Decrement old, increment new
+                    match existing_vote {
+                        VoteType::Up => {
+                            sqlx::query("UPDATE posts SET up_votes = up_votes - 1 WHERE id = $1")
+                                .bind(post_id)
+                                .execute(&mut *tx)
+                                .await?;
+                        }
+                        VoteType::Down => {
+                            sqlx::query("UPDATE posts SET down_votes = down_votes - 1 WHERE id = $1")
+                                .bind(post_id)
+                                .execute(&mut *tx)
+                                .await?;
+                        }
+                    }
+                    match vote_type {
+                        VoteType::Up => {
+                            sqlx::query("UPDATE posts SET up_votes = up_votes + 1 WHERE id = $1")
+                                .bind(post_id)
+                                .execute(&mut *tx)
+                                .await?;
+                        }
+                        VoteType::Down => {
+                            sqlx::query("UPDATE posts SET down_votes = down_votes + 1 WHERE id = $1")
+                                .bind(post_id)
+                                .execute(&mut *tx)
+                                .await?;
+                        }
+                    }
+                }
+                (None, new_vote) => {
+                    // New vote
+                    sqlx::query(
+                        "INSERT INTO post_votes (id, post_id, user_id, vote_type) VALUES ($1, $2, $3, $4)"
+                    )
+                    .bind(Uuid::new_v4())
+                    .bind(post_id)
+                    .bind(user_id)
+                    .bind(vote_type)
+                    .execute(&mut *tx)
+                    .await?;
+                    // Increment count
+                    match vote_type {
+                        VoteType::Up => {
+                            sqlx::query("UPDATE posts SET up_votes = up_votes + 1 WHERE id = $1")
+                                .bind(post_id)
+                                .execute(&mut *tx)
+                                .await?;
+                        }
+                        VoteType::Down => {
+                            sqlx::query("UPDATE posts SET down_votes = down_votes + 1 WHERE id = $1")
+                                .bind(post_id)
+                                .execute(&mut *tx)
+                                .await?;
+                        }
+                    }
+                }
+                _ => unreachable!(),
+            }
+
+            tx.commit().await?;
+            Ok(())
+        }
+
         fn row_to_post(row: &sqlx::postgres::PgRow) -> Post {
             Post {
                 id: row.get("id"),
@@ -1063,6 +1334,8 @@ pub mod repositories {
                 is_solution: row.get("is_solution"),
                 created_at: row.get("created_at"),
                 updated_at: row.get("updated_at"),
+                up_votes: row.get("up_votes"),
+                down_votes: row.get("down_votes"),
             }
         }
 
@@ -1073,6 +1346,7 @@ pub mod repositories {
                 author_display_name: row.get("author_display_name"),
                 author_avatar_url: row.get("author_avatar_url"),
                 author_role: row.get("author_role"),
+                user_vote: row.get("user_vote"),
             }
         }
     }

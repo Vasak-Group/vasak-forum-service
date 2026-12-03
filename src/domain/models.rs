@@ -59,6 +59,41 @@ pub enum ReportStatus {
     Resolved,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, sqlx::Type, ToSchema)]
+#[serde(rename_all = "snake_case")]
+#[sqlx(type_name = "thread_type", rename_all = "snake_case")]
+pub enum ThreadType {
+    Discussion,
+    Question,
+    Poll,
+    Article,
+}
+
+impl Default for ThreadType {
+    fn default() -> Self {
+        ThreadType::Discussion
+    }
+}
+
+impl ThreadType {
+    pub fn to_str(&self) -> &'static str {
+        match self {
+            Self::Discussion => "discussion",
+            Self::Question => "question",
+            Self::Poll => "poll",
+            Self::Article => "article",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, sqlx::Type, ToSchema)]
+#[serde(rename_all = "lowercase")]
+#[sqlx(type_name = "vote_type", rename_all = "lowercase")]
+pub enum VoteType {
+    Up,
+    Down,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, FromRow, ToSchema)]
 pub struct Category {
     pub id: Uuid,
@@ -69,6 +104,19 @@ pub struct Category {
     pub color: Option<String>,
     pub sort_order: i32,
     pub is_active: bool,
+    pub created_at: DateTime<Utc>,
+    pub updated_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, FromRow, ToSchema)]
+pub struct ThreadPrefix {
+    pub id: Uuid,
+    pub category_id: Uuid,
+    pub name: String,
+    pub slug: String,
+    pub color: String,
+    pub is_required: bool,
+    pub sort_order: i32,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
 }
@@ -88,6 +136,13 @@ pub struct Thread {
     pub last_activity_at: DateTime<Utc>,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
+    // Phase 1: Thread types and prefixes
+    pub thread_type: ThreadType,
+    pub prefix_id: Option<Uuid>,
+    pub solution_post_id: Option<Uuid>,
+    pub poll_options: Option<serde_json::Value>,
+    pub poll_closes_at: Option<DateTime<Utc>>,
+    pub poll_public_votes: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, FromRow, ToSchema)]
@@ -99,6 +154,9 @@ pub struct Post {
     pub is_solution: bool,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
+    // Phase 1: Vote counts for question type
+    pub up_votes: i64,
+    pub down_votes: i64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, FromRow, ToSchema)]
@@ -111,6 +169,10 @@ pub struct ThreadWithDetails {
     pub author_username: String,
     pub author_display_name: Option<String>,
     pub author_avatar_url: Option<String>,
+    // Phase 1: Prefix info
+    pub prefix_name: Option<String>,
+    pub prefix_slug: Option<String>,
+    pub prefix_color: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, FromRow, ToSchema)]
@@ -122,6 +184,8 @@ pub struct PostWithAuthor {
     pub author_display_name: Option<String>,
     pub author_avatar_url: Option<String>,
     pub author_role: UserRole,
+    // Phase 1: Vote info
+    pub user_vote: Option<VoteType>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, FromRow, ToSchema)]
@@ -247,6 +311,13 @@ pub struct CreateThreadRequest {
     #[validate(length(min = 1, max = 50000, message = "Content too long"))]
     pub content: String,
     pub category_id: Uuid,
+    // Phase 1: Optional thread type and prefix
+    pub thread_type: Option<ThreadType>,
+    pub prefix_id: Option<Uuid>,
+    // Phase 1: Poll options (for poll type)
+    pub poll_options: Option<Vec<String>>,
+    pub poll_closes_at: Option<DateTime<Utc>>,
+    pub poll_public_votes: Option<bool>,
 }
 
 #[derive(Debug, Deserialize, Validate, ToSchema)]
@@ -257,12 +328,85 @@ pub struct UpdateThreadRequest {
     pub content: Option<String>,
     pub is_pinned: Option<bool>,
     pub is_locked: Option<bool>,
+    // Phase 1: Thread type and prefix (only mods/admins can change)
+    pub thread_type: Option<ThreadType>,
+    pub prefix_id: Option<Uuid>,
 }
 
 #[derive(Debug, Deserialize, Validate, ToSchema)]
 pub struct CreatePostRequest {
     #[validate(length(min = 1, max = 50000, message = "Content too long"))]
     pub content: String,
+}
+
+#[derive(Debug, Deserialize, Validate, ToSchema)]
+pub struct CreateThreadPrefixRequest {
+    #[validate(length(min = 1, max = 30, message = "Name must be 1-30 characters"))]
+    pub name: String,
+    #[validate(length(min = 1, max = 30, message = "Slug must be 1-30 characters"))]
+    pub slug: String,
+    #[validate(length(min = 7, max = 7, message = "Color must be 7 characters (hex)"))]
+    pub color: String,
+    pub is_required: Option<bool>,
+    pub sort_order: Option<i32>,
+}
+
+#[derive(Debug, Deserialize, Validate, ToSchema)]
+pub struct ThreadPrefixUpdateRequest {
+    #[validate(length(min = 1, max = 30))]
+    pub name: Option<String>,
+    #[validate(length(min = 7, max = 7))]
+    pub color: Option<String>,
+    pub is_required: Option<bool>,
+    pub sort_order: Option<i32>,
+}
+
+#[derive(Debug, Deserialize, Validate, ToSchema)]
+pub struct VotePostRequest {
+    pub vote_type: VoteType,
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct PollVoteRequest {
+    pub option_index: usize,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct PollResults {
+    pub options: Vec<PollOptionResult>,
+    pub total_votes: u64,
+    pub user_vote: Option<usize>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct PollOptionResult {
+    pub text: String,
+    pub votes: u64,
+    pub percentage: f64,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct ThreadPrefixResponse {
+    pub id: Uuid,
+    pub category_id: Uuid,
+    pub name: String,
+    pub slug: String,
+    pub color: String,
+    pub is_required: bool,
+    pub sort_order: i32,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct PostVoteResponse {
+    pub up_votes: i64,
+    pub down_votes: i64,
+    pub user_vote: Option<VoteType>,
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct PostVoteParams {
+    pub post_id: Uuid,
+    pub vote_type: VoteType,
 }
 
 #[derive(Debug, Deserialize, Validate, ToSchema)]
@@ -557,12 +701,21 @@ mod tests {
                 last_activity_at: now,
                 created_at: now,
                 updated_at: now,
+                thread_type: ThreadType::Discussion,
+                prefix_id: None,
+                solution_post_id: None,
+                poll_options: None,
+                poll_closes_at: None,
+                poll_public_votes: false,
             },
             category_name: "General".to_string(),
             category_slug: "general".to_string(),
             author_username: "pato".to_string(),
             author_display_name: None,
             author_avatar_url: None,
+            prefix_name: None,
+            prefix_slug: None,
+            prefix_color: None,
         };
 
         let json = serde_json::to_value(&thread).unwrap();
@@ -579,11 +732,14 @@ mod tests {
                 is_solution: false,
                 created_at: now,
                 updated_at: now,
+                up_votes: 0,
+                down_votes: 0,
             },
             author_username: "pato".to_string(),
             author_display_name: None,
             author_avatar_url: None,
             author_role: UserRole::User,
+            user_vote: None,
         };
 
         let json = serde_json::to_value(&post).unwrap();

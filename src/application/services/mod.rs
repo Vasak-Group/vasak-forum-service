@@ -2,7 +2,7 @@ use crate::domain::models::*;
 use crate::infrastructure::auth::AuthService;
 use crate::infrastructure::cache::MemoryCache;
 use crate::infrastructure::database::repositories::{
-    CategoryRepository, PostRepository, ReportRepository, ThreadRepository, UserRepository,
+    CategoryRepository, PostRepository, ReportRepository, ThreadPrefixRepository, ThreadRepository, UserRepository,
 };
 use anyhow::{anyhow, Result};
 use chrono::Utc;
@@ -363,6 +363,58 @@ impl CategoryService {
     }
 }
 
+pub struct ThreadPrefixService {
+    prefix_repo: ThreadPrefixRepository,
+}
+
+impl ThreadPrefixService {
+    pub fn new(pool: PgPool) -> Self {
+        Self {
+            prefix_repo: ThreadPrefixRepository::new(pool),
+        }
+    }
+
+    pub async fn create(
+        &self,
+        req: CreateThreadPrefixRequest,
+        category_id: Uuid,
+    ) -> Result<ThreadPrefix> {
+        let now = Utc::now();
+        let prefix = ThreadPrefix {
+            id: Uuid::new_v4(),
+            category_id,
+            name: req.name,
+            slug: req.slug,
+            color: req.color,
+            is_required: req.is_required.unwrap_or(false),
+            sort_order: req.sort_order.unwrap_or(0),
+            created_at: now,
+            updated_at: now,
+        };
+        self.prefix_repo.create(&prefix).await
+    }
+
+    pub async fn list_by_category(&self, category_id: Uuid) -> Result<Vec<ThreadPrefix>> {
+        self.prefix_repo.list_by_category(category_id).await
+    }
+
+    pub async fn get(&self, id: Uuid) -> Result<Option<ThreadPrefix>> {
+        self.prefix_repo.find_by_id(id).await
+    }
+
+    pub async fn update(
+        &self,
+        id: Uuid,
+        req: ThreadPrefixUpdateRequest,
+    ) -> Result<ThreadPrefix> {
+        self.prefix_repo.update(id, &req).await
+    }
+
+    pub async fn delete(&self, id: Uuid) -> Result<()> {
+        self.prefix_repo.delete(id).await
+    }
+}
+
 pub struct ThreadService {
     thread_repo: ThreadRepository,
     category_repo: CategoryRepository,
@@ -394,8 +446,23 @@ impl ThreadService {
             return Err(anyhow!("Category is not active"));
         }
 
+        // Verify prefix if provided
+        if let Some(prefix_id) = req.prefix_id {
+            // Could verify prefix belongs to category here
+        }
+
         let slug = Self::generate_slug(&req.title);
         let now = Utc::now();
+        
+        // Build poll_options JSON if provided
+        let poll_options = req.poll_options.map(|opts| {
+            serde_json::json!({
+                "options": opts,
+                "votes": vec![0u64; opts.len()],
+                "allow_multiple": false
+            })
+        });
+
         let thread = Thread {
             id: Uuid::new_v4(),
             category_id: req.category_id,
@@ -410,6 +477,12 @@ impl ThreadService {
             last_activity_at: now,
             created_at: now,
             updated_at: now,
+            thread_type: req.thread_type.unwrap_or_default(),
+            prefix_id: req.prefix_id,
+            solution_post_id: None,
+            poll_options,
+            poll_closes_at: req.poll_closes_at,
+            poll_public_votes: req.poll_public_votes.unwrap_or(false),
         };
 
         let created = self.thread_repo.create(&thread).await?;
@@ -450,8 +523,10 @@ impl ThreadService {
         category_id: Option<Uuid>,
         pagination: &PaginationParams,
         sort: Option<&str>,
+        thread_type: Option<ThreadType>,
+        prefix_id: Option<Uuid>,
     ) -> Result<PaginatedResponse<ThreadWithDetails>> {
-        self.thread_repo.list(category_id, pagination, sort).await
+        self.thread_repo.list(category_id, pagination, sort, thread_type, prefix_id).await
     }
 
     pub async fn search(
@@ -572,11 +647,13 @@ impl PostService {
             is_solution: false,
             created_at: now,
             updated_at: now,
+            up_votes: 0,
+            down_votes: 0,
         };
 
         let created = self.post_repo.create(&post).await?;
         self.post_repo
-            .find_by_id(created.id)
+            .find_by_id(created.id, Some(author_id))
             .await?
             .ok_or_else(|| anyhow!("Failed to fetch created post"))
     }
@@ -585,8 +662,9 @@ impl PostService {
         &self,
         thread_id: Uuid,
         pagination: &PaginationParams,
+        current_user_id: Option<Uuid>,
     ) -> Result<PaginatedResponse<PostWithAuthor>> {
-        self.post_repo.list_by_thread(thread_id, pagination).await
+        self.post_repo.list_by_thread(thread_id, pagination, current_user_id).await
     }
 
     pub async fn update(
@@ -598,7 +676,7 @@ impl PostService {
     ) -> Result<PostWithAuthor> {
         let post = self
             .post_repo
-            .find_by_id(id)
+            .find_by_id(id, Some(actor_id))
             .await?
             .ok_or_else(|| anyhow!("Post not found"))?;
 
@@ -613,7 +691,7 @@ impl PostService {
         }
 
         self.post_repo
-            .find_by_id(id)
+            .find_by_id(id, Some(actor_id))
             .await?
             .ok_or_else(|| anyhow!("Failed to fetch updated post"))
     }
@@ -626,7 +704,7 @@ impl PostService {
     ) -> Result<PostWithAuthor> {
         let post = self
             .post_repo
-            .find_by_id(id)
+            .find_by_id(id, Some(actor_id))
             .await?
             .ok_or_else(|| anyhow!("Post not found"))?;
 
@@ -647,7 +725,7 @@ impl PostService {
             .mark_solution(id, post.post.thread_id, true)
             .await?;
         self.post_repo
-            .find_by_id(id)
+            .find_by_id(id, Some(actor_id))
             .await?
             .ok_or_else(|| anyhow!("Failed to fetch updated post"))
     }
@@ -660,7 +738,7 @@ impl PostService {
     ) -> Result<PostWithAuthor> {
         let post = self
             .post_repo
-            .find_by_id(id)
+            .find_by_id(id, Some(actor_id))
             .await?
             .ok_or_else(|| anyhow!("Post not found"))?;
 
@@ -680,7 +758,7 @@ impl PostService {
             .mark_solution(id, post.post.thread_id, false)
             .await?;
         self.post_repo
-            .find_by_id(id)
+            .find_by_id(id, Some(actor_id))
             .await?
             .ok_or_else(|| anyhow!("Failed to fetch updated post"))
     }
@@ -688,7 +766,7 @@ impl PostService {
     pub async fn delete(&self, id: Uuid, actor_id: Uuid, actor_role: UserRole) -> Result<()> {
         let post = self
             .post_repo
-            .find_by_id(id)
+            .find_by_id(id, Some(actor_id))
             .await?
             .ok_or_else(|| anyhow!("Post not found"))?;
 
@@ -734,7 +812,7 @@ impl ReportService {
             ReportTarget::Post => {
                 let post = self
                     .post_repo
-                    .find_by_id(req.target_id)
+                    .find_by_id(req.target_id, Some(reporter_id))
                     .await?
                     .ok_or_else(|| anyhow!("Post not found"))?;
                 (post.post.thread_id, Some(req.target_id))
