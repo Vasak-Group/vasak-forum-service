@@ -110,7 +110,7 @@ opentelemetry = { workspace = true, features = ["trace"] }
 opentelemetry-otlp = { workspace = true, features = ["tonic"] }
 
 # Validation
-validator = { workspace = true, features = ["derive"] }
+validator = { version = "0.16", features = ["derive"] }
 
 # OpenAPI
 utoipa = { workspace = true, features = ["axum_extras", "chrono", "uuid"] }
