@@ -883,7 +883,7 @@ pub struct SearchResult {
 pub struct SearchSuggestion {
     pub text: String,
     pub suggestion_type: SuggestionType,
-    pub count: Option<u64>,
+    pub count: Option<i64>,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
