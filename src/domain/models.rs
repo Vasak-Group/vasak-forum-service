@@ -628,12 +628,42 @@ impl Default for NotificationListParams {
 }
 
 impl NotificationListParams {
-    fn pagination(&self) -> PaginationParams {
+    pub fn pagination(&self) -> PaginationParams {
         PaginationParams {
             page: self.page,
             per_page: self.per_page,
         }
     }
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct AdminUserListParams {
+    pub role: Option<UserRole>,
+    pub is_active: Option<bool>,
+    pub page: Option<u32>,
+    pub per_page: Option<u32>,
+}
+
+impl AdminUserListParams {
+    pub fn pagination(&self) -> PaginationParams {
+        PaginationParams {
+            page: self.page,
+            per_page: self.per_page,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, sqlx::Type, ToSchema)]
+#[serde(rename_all = "snake_case")]
+#[sqlx(type_name = "notification_type", rename_all = "snake_case")]
+pub enum NotificationType {
+    Mention,
+    Reaction,
+    Reply,
+    Solution,
+    Achievement,
+    WatchThread,
+    WatchUser,
 }
 
 // Response DTOs
@@ -779,6 +809,7 @@ pub struct ModerationLogWithContext {
     pub target_thread_id: Option<Uuid>,
     pub target_thread_title: Option<String>,
     pub target_post_id: Option<Uuid>,
+    pub target_post_excerpt: Option<String>,
     pub action: ModerationAction,
     pub reason: Option<String>,
     pub details: Option<serde_json::Value>,
@@ -795,6 +826,15 @@ pub struct ModerationLogListParams {
     pub date_to: Option<DateTime<Utc>>,
     pub page: Option<u32>,
     pub per_page: Option<u32>,
+}
+
+impl ModerationLogListParams {
+    pub fn pagination(&self) -> PaginationParams {
+        PaginationParams {
+            page: self.page,
+            per_page: self.per_page,
+        }
+    }
 }
 
 /// User note (moderator note on a user)

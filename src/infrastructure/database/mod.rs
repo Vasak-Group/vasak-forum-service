@@ -37,6 +37,7 @@ pub mod repositories {
         Notification, NotificationListParams, PaginatedResponse, PaginationParams, PostReaction,
         ReactionType, ReportStatus, ReportTarget, ThreadPrefix, ThreadReaction, ThreadType,
         ThreadWatch, UserRole, UserWatch, VoteType,
+        ModerationAction, ModerationLogWithContext, UserNoteWithContext, ModerationStats,
     };
 
     pub struct UserRepository {
@@ -462,6 +463,248 @@ pub mod repositories {
                 streak_days: row.get("streak_days"),
                 last_activity_at: row.get("last_activity_at"),
             }
+        }
+
+        // Moderation methods (Phase 7)
+        pub async fn list_moderation_logs(
+            &self,
+            pagination: PaginationParams,
+            params: ModerationLogListParams,
+        ) -> Result<PaginatedResponse<ModerationLogWithContext>> {
+            // Use a simpler approach with optional parameters
+            let page = pagination.page.unwrap_or(1);
+            let per_page = pagination.per_page.unwrap_or(20);
+            let offset = (page - 1) * per_page;
+
+            let rows = sqlx::query_as!(
+                ModerationLogWithContext,
+                r#"
+                SELECT
+                    ml.id,
+                    ml.moderator_id,
+                    u.username as moderator_username,
+                    ml.target_user_id,
+                    tu.username as target_username,
+                    ml.target_thread_id,
+                    t.title as target_thread_title,
+                    ml.target_post_id,
+                    CASE WHEN p.content IS NOT NULL AND length(p.content) > 100
+                         THEN substr(p.content, 1, 100) || '...'
+                         ELSE p.content
+                    END as target_post_excerpt,
+                    ml.action as "action: ModerationAction",
+                    ml.reason,
+                    ml.details,
+                    ml.created_at
+                FROM moderation_logs ml
+                LEFT JOIN users u ON ml.moderator_id = u.id
+                LEFT JOIN users tu ON ml.target_user_id = tu.id
+                LEFT JOIN threads t ON ml.target_thread_id = t.id
+                LEFT JOIN posts p ON ml.target_post_id = p.id
+                WHERE (ml.moderator_id = $1 OR $1 IS NULL)
+                  AND (ml.target_user_id = $2 OR $2 IS NULL)
+                  AND (ml.action = $3 OR $3 IS NULL)
+                  AND (ml.created_at >= $4 OR $4 IS NULL)
+                  AND (ml.created_at <= $5 OR $5 IS NULL)
+                ORDER BY ml.created_at DESC
+                LIMIT $6 OFFSET $7
+                "#,
+                params.moderator_id,
+                params.target_user_id,
+                params.action as Option<ModerationAction>,
+                params.date_from,
+                params.date_to,
+                per_page as i64,
+                offset as i64
+            )
+            .fetch_all(&self.pool)
+            .await?;
+
+            // Get total count
+            let total: i64 = sqlx::query_scalar!(
+                r#"
+                SELECT COUNT(*) FROM moderation_logs ml
+                WHERE (ml.moderator_id = $1 OR $1 IS NULL)
+                  AND (ml.target_user_id = $2 OR $2 IS NULL)
+                  AND (ml.action = $3 OR $3 IS NULL)
+                  AND (ml.created_at >= $4 OR $4 IS NULL)
+                  AND (ml.created_at <= $5 OR $5 IS NULL)
+                "#,
+                params.moderator_id,
+                params.target_user_id,
+                params.action as Option<ModerationAction>,
+                params.date_from,
+                params.date_to
+            )
+            .fetch_one(&self.pool)
+            .await?
+            .unwrap_or(0);
+
+            let total_pages = ((total as f64) / (per_page as f64)).ceil() as u32;
+
+            Ok(PaginatedResponse {
+                data: rows,
+                total,
+                page: page as u32,
+                per_page: per_page as u32,
+                total_pages,
+            })
+        }
+
+        pub async fn get_moderation_stats(&self) -> Result<ModerationStats> {
+            let row = sqlx::query(
+                r#"
+                SELECT
+                    (SELECT COUNT(*) FROM moderation_logs WHERE action IN ('user_ban', 'user_suspend')) as total_bans,
+                    (SELECT COUNT(*) FROM moderation_logs WHERE action = 'user_suspend') as total_suspensions,
+                    (SELECT COUNT(*) FROM moderation_logs WHERE action = 'report_resolve') as total_reports_resolved,
+                    (SELECT COUNT(*) FROM moderation_logs WHERE action = 'report_dismiss') as total_reports_pending,
+                    (SELECT COUNT(*) FROM moderation_logs WHERE action IN ('thread_lock', 'thread_unlock')) as total_threads_locked,
+                    (SELECT COUNT(*) FROM moderation_logs WHERE action = 'post_delete') as total_posts_deleted,
+                    (SELECT COUNT(*) FROM moderation_logs WHERE created_at >= NOW() - INTERVAL '1 day') as actions_today,
+                    (SELECT COUNT(*) FROM moderation_logs WHERE created_at >= NOW() - INTERVAL '7 day') as actions_this_week,
+                    (SELECT COUNT(*) FROM moderation_logs WHERE created_at >= NOW() - INTERVAL '30 day') as actions_this_month
+                "#,
+            )
+            .fetch_one(&self.pool)
+            .await?;
+
+            Ok(ModerationStats {
+                total_bans: row.get::<i64, _>("total_bans") as u64,
+                total_suspensions: row.get::<i64, _>("total_suspensions") as u64,
+                total_reports_resolved: row.get::<i64, _>("total_reports_resolved") as u64,
+                total_reports_pending: row.get::<i64, _>("total_reports_pending") as u64,
+                total_threads_locked: row.get::<i64, _>("total_threads_locked") as u64,
+                total_posts_deleted: row.get::<i64, _>("total_posts_deleted") as u64,
+                actions_today: row.get::<i64, _>("actions_today") as u64,
+                actions_this_week: row.get::<i64, _>("actions_this_week") as u64,
+                actions_this_month: row.get::<i64, _>("actions_this_month") as u64,
+            })
+        }
+
+        pub async fn create_user_note(
+            &self,
+            user_id: Uuid,
+            moderator_id: Uuid,
+            note: String,
+            is_private: bool,
+        ) -> Result<UserNoteWithContext> {
+            let row = sqlx::query(
+                r#"
+                INSERT INTO user_notes (user_id, moderator_id, note, is_private)
+                VALUES ($1, $2, $3, $4)
+                RETURNING id, user_id, moderator_id, note, is_private, created_at, updated_at
+                "#,
+            )
+            .bind(user_id)
+            .bind(moderator_id)
+            .bind(note)
+            .bind(is_private)
+            .fetch_one(&self.pool)
+            .await?;
+
+            let moderator: (String,) = sqlx::query_as("SELECT username FROM users WHERE id = $1")
+                .bind(moderator_id)
+                .fetch_one(&self.pool)
+                .await?;
+            let user: (String,) = sqlx::query_as("SELECT username FROM users WHERE id = $1")
+                .bind(user_id)
+                .fetch_one(&self.pool)
+                .await?;
+
+            Ok(UserNoteWithContext {
+                id: row.get("id"),
+                user_id: row.get("user_id"),
+                username: user.0,
+                moderator_id: row.get("moderator_id"),
+                moderator_username: moderator.0,
+                note: row.get("note"),
+                is_private: row.get("is_private"),
+                created_at: row.get("created_at"),
+                updated_at: row.get("updated_at"),
+            })
+        }
+
+        pub async fn get_user_notes(&self, user_id: Uuid) -> Result<Vec<UserNoteWithContext>> {
+            let rows = sqlx::query(
+                r#"
+                SELECT un.*, u.username as moderator_username, usr.username as username
+                FROM user_notes un
+                JOIN users u ON un.moderator_id = u.id
+                JOIN users usr ON un.user_id = usr.id
+                WHERE un.user_id = $1
+                ORDER BY un.created_at DESC
+                "#,
+            )
+            .bind(user_id)
+            .fetch_all(&self.pool)
+            .await?;
+
+            Ok(rows.into_iter().map(|row| UserNoteWithContext {
+                id: row.get("id"),
+                user_id: row.get("user_id"),
+                username: row.get("username"),
+                moderator_id: row.get("moderator_id"),
+                moderator_username: row.get("moderator_username"),
+                note: row.get("note"),
+                is_private: row.get("is_private"),
+                created_at: row.get("created_at"),
+                updated_at: row.get("updated_at"),
+            }).collect())
+        }
+
+        pub async fn update_user_note(
+            &self,
+            note_id: Uuid,
+            note: Option<String>,
+            is_private: Option<bool>,
+        ) -> Result<UserNoteWithContext> {
+            let row = sqlx::query(
+                r#"
+                UPDATE user_notes
+                SET note = COALESCE($1, note),
+                    is_private = COALESCE($2, is_private),
+                    updated_at = $3
+                WHERE id = $4
+                RETURNING id, user_id, moderator_id, note, is_private, created_at, updated_at
+                "#,
+            )
+            .bind(note)
+            .bind(is_private)
+            .bind(Utc::now())
+            .bind(note_id)
+            .fetch_optional(&self.pool)
+            .await?
+            .ok_or_else(|| anyhow!("Note not found"))?;
+
+            let moderator: (String,) = sqlx::query_as("SELECT username FROM users WHERE id = $1")
+                .bind(row.get::<Uuid, _>("moderator_id"))
+                .fetch_one(&self.pool)
+                .await?;
+            let user: (String,) = sqlx::query_as("SELECT username FROM users WHERE id = $1")
+                .bind(row.get::<Uuid, _>("user_id"))
+                .fetch_one(&self.pool)
+                .await?;
+
+            Ok(UserNoteWithContext {
+                id: row.get("id"),
+                user_id: row.get("user_id"),
+                username: user.0,
+                moderator_id: row.get("moderator_id"),
+                moderator_username: moderator.0,
+                note: row.get("note"),
+                is_private: row.get("is_private"),
+                created_at: row.get("created_at"),
+                updated_at: row.get("updated_at"),
+            })
+        }
+
+        pub async fn delete_user_note(&self, note_id: Uuid) -> Result<()> {
+            sqlx::query("DELETE FROM user_notes WHERE id = $1")
+                .bind(note_id)
+                .execute(&self.pool)
+                .await?;
+            Ok(())
         }
     }
 

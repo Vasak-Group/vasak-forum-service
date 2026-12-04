@@ -2,7 +2,20 @@ use crate::application::services::{
     CategoryService, NotificationService, PostService, ReactionService, ReportService,
     ThreadService, UserService, WatchService,
 };
-use crate::domain::models::{SearchThreadsParams, *};
+use crate::domain::models::{
+    SearchThreadsParams, BanUserRequest, UnbanUserRequest, CreateUserNoteRequest, UpdateUserNoteRequest,
+    ModerationLogListParams, ModerationAction, ModerationLogWithContext, UserNoteWithContext,
+    ModerationStats, AdminUser, AdminUserListParams, PaginationParams, PaginatedResponse,
+    UserRole, ReportStatus, ReportTarget, ThreadPrefix, ThreadReaction, ThreadType,
+    ThreadWatch, UserWatch, VoteType, ReactionType, Notification, NotificationListParams,
+    NotificationsSummaryResponse, MarkNotificationsReadRequest, NotificationType,
+    CreateCategoryRequest, UpdateCategoryRequest, Category, CreateThreadRequest, UpdateThreadRequest,
+    ThreadWithDetails, Thread, CreatePostRequest, UpdatePostRequest, PostWithAuthor, Post,
+    GamificationProfile, GamificationRankInfo, SpecialRankInfo, AchievementInfo,
+    ReactionCountsResponse, AddReactionRequest, AddThreadReactionRequest,
+    NotificationResponse, ThreadWatchRequest, UserWatchRequest,
+    *,
+};
 use crate::presentation::extractors::AuthUser;
 use axum::http::header::CONTENT_TYPE;
 use axum::{
@@ -11,6 +24,7 @@ use axum::{
     http::{HeaderValue, StatusCode},
     response::{Json, Response},
 };
+use chrono::{DateTime, Utc};
 use serde::Serialize;
 use std::sync::Arc;
 use uuid::Uuid;
@@ -1879,30 +1893,6 @@ pub struct ThreadListParams {
 }
 
 #[derive(Debug, Deserialize, ToSchema)]
-pub struct NotificationListParams {
-    pub page: Option<u32>,
-    pub per_page: Option<u32>,
-    pub unread_only: Option<bool>,
-}
-
-#[derive(Debug, Deserialize, ToSchema)]
-pub struct AdminUserListParams {
-    pub page: Option<u32>,
-    pub per_page: Option<u32>,
-    pub role: Option<UserRole>,
-    pub is_active: Option<bool>,
-}
-
-impl AdminUserListParams {
-    fn pagination(&self) -> PaginationParams {
-        PaginationParams {
-            page: self.page,
-            per_page: self.per_page,
-        }
-    }
-}
-
-#[derive(Debug, Deserialize, ToSchema)]
 pub struct ReportListParams {
     pub status: Option<ReportStatus>,
     pub page: Option<u32>,
@@ -1914,6 +1904,258 @@ impl ReportListParams {
         PaginationParams {
             page: self.page,
             per_page: self.per_page,
+        }
+    }
+}
+
+// Moderation handlers (Phase 7)
+
+#[utoipa::path(
+    post,
+    path = "/api/users/{user_id}/ban",
+    responses(
+        (status = 200, description = "User banned/suspended", body = AdminUser),
+        (status = 400, description = "Invalid request", body = ErrorResponse),
+        (status = 401, description = "Unauthorized", body = ErrorResponse),
+        (status = 403, description = "Forbidden", body = ErrorResponse),
+        (status = 404, description = "User not found", body = ErrorResponse)
+    ),
+    security(("bearer_auth" = [])),
+    tag = "admin"
+)]
+pub async fn ban_user(
+    State(state): State<AppState>,
+    AuthUser(actor): AuthUser,
+    Path(user_id): Path<Uuid>,
+    Json(req): Json<BanUserRequest>,
+) -> Response {
+    if actor.id == user_id {
+        return error_response(
+            StatusCode::BAD_REQUEST,
+            "Cannot ban yourself",
+            "SELF_BAN",
+        );
+    }
+    match state.user_service.ban_user(actor.id, user_id, actor.role, req).await {
+        Ok(user) => json_response(StatusCode::OK, user),
+        Err(e) => {
+            if e.to_string().contains("not found") {
+                error_response(StatusCode::NOT_FOUND, "Usuario no encontrado", "USER_NOT_FOUND")
+            } else {
+                server_error(e)
+            }
+        }
+    }
+}
+
+#[utoipa::path(
+    post,
+    path = "/api/users/{user_id}/unban",
+    responses(
+        (status = 200, description = "User unbanned/unsuspended", body = AdminUser),
+        (status = 401, description = "Unauthorized", body = ErrorResponse),
+        (status = 403, description = "Forbidden", body = ErrorResponse),
+        (status = 404, description = "User not found", body = ErrorResponse)
+    ),
+    security(("bearer_auth" = [])),
+    tag = "admin"
+)]
+pub async fn unban_user(
+    State(state): State<AppState>,
+    AuthUser(actor): AuthUser,
+    Path(user_id): Path<Uuid>,
+    Json(req): Json<UnbanUserRequest>,
+) -> Response {
+    if actor.id == user_id {
+        return error_response(
+            StatusCode::BAD_REQUEST,
+            "Cannot unban yourself",
+            "SELF_UNBAN",
+        );
+    }
+    match state.user_service.unban_user(actor.id, user_id, actor.role, req).await {
+        Ok(user) => json_response(StatusCode::OK, user),
+        Err(e) => {
+            if e.to_string().contains("not found") {
+                error_response(StatusCode::NOT_FOUND, "Usuario no encontrado", "USER_NOT_FOUND")
+            } else {
+                server_error(e)
+            }
+        }
+    }
+}
+
+#[utoipa::path(
+    get,
+    path = "/api/admin/moderation-logs",
+    responses(
+        (status = 200, description = "Moderation logs", body = PaginatedResponse<ModerationLogWithContext>),
+        (status = 401, description = "Unauthorized", body = ErrorResponse),
+        (status = 403, description = "Forbidden", body = ErrorResponse)
+    ),
+    security(("bearer_auth" = [])),
+    tag = "admin"
+)]
+pub async fn list_moderation_logs(
+    State(state): State<AppState>,
+    AuthUser(actor): AuthUser,
+    Query(params): Query<ModerationLogListParams>,
+) -> Response {
+    if !actor.role.is_moderator_or_admin() {
+        return error_response(StatusCode::FORBIDDEN, "No autorizado", "FORBIDDEN");
+    }
+    let pagination = params.pagination();
+    match state.user_service.list_moderation_logs(pagination, params).await {
+        Ok(logs) => json_response(StatusCode::OK, logs),
+        Err(e) => server_error(e),
+    }
+}
+
+#[utoipa::path(
+    get,
+    path = "/api/admin/moderation-stats",
+    responses(
+        (status = 200, description = "Moderation statistics", body = ModerationStats),
+        (status = 401, description = "Unauthorized", body = ErrorResponse),
+        (status = 403, description = "Forbidden", body = ErrorResponse)
+    ),
+    security(("bearer_auth" = [])),
+    tag = "admin"
+)]
+pub async fn get_moderation_stats(
+    State(state): State<AppState>,
+    AuthUser(actor): AuthUser,
+) -> Response {
+    if !actor.role.is_moderator_or_admin() {
+        return error_response(StatusCode::FORBIDDEN, "No autorizado", "FORBIDDEN");
+    }
+    match state.user_service.get_moderation_stats().await {
+        Ok(stats) => json_response(StatusCode::OK, stats),
+        Err(e) => server_error(e),
+    }
+}
+
+#[utoipa::path(
+    post,
+    path = "/api/admin/users/{user_id}/notes",
+    responses(
+        (status = 201, description = "User note created", body = UserNoteWithContext),
+        (status = 400, description = "Invalid request", body = ErrorResponse),
+        (status = 401, description = "Unauthorized", body = ErrorResponse),
+        (status = 403, description = "Forbidden", body = ErrorResponse)
+    ),
+    security(("bearer_auth" = [])),
+    tag = "admin"
+)]
+pub async fn create_user_note(
+    State(state): State<AppState>,
+    AuthUser(actor): AuthUser,
+    Path(user_id): Path<Uuid>,
+    Json(req): Json<CreateUserNoteRequest>,
+) -> Response {
+    if !actor.role.is_moderator_or_admin() {
+        return error_response(StatusCode::FORBIDDEN, "No autorizado", "FORBIDDEN");
+    }
+    match state.user_service.create_user_note(user_id, actor.id, req.note, req.is_private.unwrap_or(true)).await {
+        Ok(note) => json_response(StatusCode::CREATED, note),
+        Err(e) => server_error(e),
+    }
+}
+
+#[utoipa::path(
+    get,
+    path = "/api/admin/users/{user_id}/notes",
+    responses(
+        (status = 200, description = "User notes", body = Vec<UserNoteWithContext>),
+        (status = 401, description = "Unauthorized", body = ErrorResponse),
+        (status = 403, description = "Forbidden", body = ErrorResponse),
+        (status = 404, description = "User not found", body = ErrorResponse)
+    ),
+    security(("bearer_auth" = [])),
+    tag = "admin"
+)]
+pub async fn get_user_notes(
+    State(state): State<AppState>,
+    AuthUser(actor): AuthUser,
+    Path(user_id): Path<Uuid>,
+) -> Response {
+    if !actor.role.is_moderator_or_admin() {
+        return error_response(StatusCode::FORBIDDEN, "No autorizado", "FORBIDDEN");
+    }
+    match state.user_service.get_user_notes(user_id).await {
+        Ok(notes) => json_response(StatusCode::OK, notes),
+        Err(e) => {
+            if e.to_string().contains("not found") {
+                error_response(StatusCode::NOT_FOUND, "Usuario no encontrado", "USER_NOT_FOUND")
+            } else {
+                server_error(e)
+            }
+        }
+    }
+}
+
+#[utoipa::path(
+    put,
+    path = "/api/admin/user-notes/{note_id}",
+    responses(
+        (status = 200, description = "User note updated", body = UserNoteWithContext),
+        (status = 400, description = "Invalid request", body = ErrorResponse),
+        (status = 401, description = "Unauthorized", body = ErrorResponse),
+        (status = 403, description = "Forbidden", body = ErrorResponse),
+        (status = 404, description = "Note not found", body = ErrorResponse)
+    ),
+    security(("bearer_auth" = [])),
+    tag = "admin"
+)]
+pub async fn update_user_note(
+    State(state): State<AppState>,
+    AuthUser(actor): AuthUser,
+    Path(note_id): Path<Uuid>,
+    Json(req): Json<UpdateUserNoteRequest>,
+) -> Response {
+    if !actor.role.is_moderator_or_admin() {
+        return error_response(StatusCode::FORBIDDEN, "No autorizado", "FORBIDDEN");
+    }
+    match state.user_service.update_user_note(note_id, req.note, req.is_private).await {
+        Ok(note) => json_response(StatusCode::OK, note),
+        Err(e) => {
+            if e.to_string().contains("not found") {
+                error_response(StatusCode::NOT_FOUND, "Nota no encontrada", "NOTE_NOT_FOUND")
+            } else {
+                server_error(e)
+            }
+        }
+    }
+}
+
+#[utoipa::path(
+    delete,
+    path = "/api/admin/user-notes/{note_id}",
+    responses(
+        (status = 204, description = "User note deleted"),
+        (status = 401, description = "Unauthorized", body = ErrorResponse),
+        (status = 403, description = "Forbidden", body = ErrorResponse),
+        (status = 404, description = "Note not found", body = ErrorResponse)
+    ),
+    security(("bearer_auth" = [])),
+    tag = "admin"
+)]
+pub async fn delete_user_note(
+    State(state): State<AppState>,
+    AuthUser(actor): AuthUser,
+    Path(note_id): Path<Uuid>,
+) -> Response {
+    if !actor.role.is_moderator_or_admin() {
+        return error_response(StatusCode::FORBIDDEN, "No autorizado", "FORBIDDEN");
+    }
+    match state.user_service.delete_user_note(note_id).await {
+        Ok(_) => status_response(StatusCode::NO_CONTENT),
+        Err(e) => {
+            if e.to_string().contains("not found") {
+                error_response(StatusCode::NOT_FOUND, "Nota no encontrada", "NOTE_NOT_FOUND")
+            } else {
+                server_error(e)
+            }
         }
     }
 }

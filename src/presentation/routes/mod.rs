@@ -1,7 +1,10 @@
 use crate::application::handlers::{
     add_post_reaction, add_thread_reaction, get_notifications_summary, get_thread_watch_status,
     list_notifications, mark_notification_read, mark_notifications_read, search, unwatch_thread,
-    unwatch_user, watch_thread, watch_user, *,
+    unwatch_user, watch_thread, watch_user,
+    ban_user, unban_user, list_moderation_logs, get_moderation_stats,
+    create_user_note, get_user_notes, update_user_note, delete_user_note,
+    *,
 };
 use crate::application::services::{NotificationService, ReactionService, WatchService};
 use crate::infrastructure::database::{
@@ -27,7 +30,9 @@ use vasak_gamification::engine::GamificationEngine;
         list_users, update_user, get_gamification_profile, create_report, list_reports, resolve_report,
         add_post_reaction, add_thread_reaction,
         list_notifications, get_notifications_summary, mark_notification_read, mark_notifications_read,
-        watch_thread, unwatch_thread, get_thread_watch_status, watch_user, unwatch_user
+        watch_thread, unwatch_thread, get_thread_watch_status, watch_user, unwatch_user,
+        ban_user, unban_user, list_moderation_logs, get_moderation_stats,
+        create_user_note, get_user_notes, update_user_note, delete_user_note
     ),
     components(
         schemas(
@@ -80,6 +85,20 @@ use vasak_gamification::engine::GamificationEngine;
             crate::domain::models::ThreadWatchRequest,
             crate::domain::models::UserWatchRequest,
             crate::domain::models::NotificationListParams,
+            crate::domain::models::AdminUserListParams,
+            crate::domain::models::ModerationAction,
+            crate::domain::models::ModerationLog,
+            crate::domain::models::ModerationLogWithContext,
+            crate::domain::models::ModerationLogListParams,
+            crate::domain::models::UserNote,
+            crate::domain::models::UserNoteWithContext,
+            crate::domain::models::CreateUserNoteRequest,
+            crate::domain::models::UpdateUserNoteRequest,
+            crate::domain::models::BanUserRequest,
+            crate::domain::models::UnbanUserRequest,
+            crate::domain::models::ModerationStats,
+            crate::domain::models::AdminUserListParams,
+            crate::domain::models::NotificationType,
             crate::application::handlers::UpdateProfileRequest,
             crate::application::handlers::ChangePasswordRequest,
         )
@@ -182,6 +201,16 @@ pub fn create_router(
         .route("/users/:user_id/watch", post(watch_user))
         .route("/users/:user_id/watch", delete(unwatch_user));
 
+    let moderation_routes = Router::new()
+        .route("/users/:user_id/ban", post(ban_user))
+        .route("/users/:user_id/unban", post(unban_user))
+        .route("/moderation-logs", get(list_moderation_logs))
+        .route("/moderation-stats", get(get_moderation_stats))
+        .route("/users/:user_id/notes", post(create_user_note))
+        .route("/users/:user_id/notes", get(get_user_notes))
+        .route("/user-notes/:note_id", put(update_user_note))
+        .route("/user-notes/:note_id", delete(delete_user_note));
+
     let api_routes = Router::new()
         .nest("/auth", auth_routes)
         .nest("/categories", category_routes)
@@ -192,6 +221,7 @@ pub fn create_router(
         .nest("/reactions", reaction_routes)
         .nest("/notifications", notification_routes)
         .nest("/watches", watch_routes)
+        .nest("/admin", moderation_routes)
         .route("/search", get(search));
 
     let reaction_service = Arc::new(ReactionService::new(

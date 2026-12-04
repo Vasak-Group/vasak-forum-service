@@ -326,6 +326,46 @@ impl UserService {
 
         Ok(user.into())
     }
+
+    // Moderation methods (Phase 7)
+    pub async fn list_moderation_logs(
+        &self,
+        pagination: PaginationParams,
+        params: ModerationLogListParams,
+    ) -> Result<PaginatedResponse<ModerationLogWithContext>> {
+        self.user_repo.list_moderation_logs(pagination, params).await
+    }
+
+    pub async fn get_moderation_stats(&self) -> Result<ModerationStats> {
+        self.user_repo.get_moderation_stats().await
+    }
+
+    pub async fn create_user_note(
+        &self,
+        user_id: Uuid,
+        moderator_id: Uuid,
+        note: String,
+        is_private: bool,
+    ) -> Result<UserNoteWithContext> {
+        self.user_repo.create_user_note(user_id, moderator_id, note, is_private).await
+    }
+
+    pub async fn get_user_notes(&self, user_id: Uuid) -> Result<Vec<UserNoteWithContext>> {
+        self.user_repo.get_user_notes(user_id).await
+    }
+
+    pub async fn update_user_note(
+        &self,
+        note_id: Uuid,
+        note: Option<String>,
+        is_private: Option<bool>,
+    ) -> Result<UserNoteWithContext> {
+        self.user_repo.update_user_note(note_id, note, is_private).await
+    }
+
+    pub async fn delete_user_note(&self, note_id: Uuid) -> Result<()> {
+        self.user_repo.delete_user_note(note_id).await
+    }
 }
 
 pub fn authorize_admin_change(
