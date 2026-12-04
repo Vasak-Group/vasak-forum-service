@@ -568,6 +568,13 @@ pub async fn delete_category(
         ("q" = String, Query, description = "Search query"),
         ("category_id" = Option<Uuid>, Query, description = "Filter by category"),
         ("author_id" = Option<Uuid>, Query, description = "Filter by author"),
+        ("thread_type" = Option<String>, Query, description = "Filter by thread type"),
+        ("prefix_id" = Option<Uuid>, Query, description = "Filter by prefix"),
+        ("is_solved" = Option<bool>, Query, description = "Filter by solved status"),
+        ("date_from" = Option<String>, Query, description = "Filter by start date (ISO 8601)"),
+        ("date_to" = Option<String>, Query, description = "Filter by end date (ISO 8601)"),
+        ("sort" = Option<String>, Query, description = "Sort: relevance, created_at, last_activity_at, view_count, reply_count, vote_count"),
+        ("sort_dir" = Option<String>, Query, description = "Sort direction: asc, desc"),
         ("page" = Option<u32>, Query, description = "Page number"),
         ("per_page" = Option<u32>, Query, description = "Items per page")
     ),
@@ -597,10 +604,56 @@ pub async fn search(
         per_page: params.per_page,
     };
 
+    // Parse date_from and date_to
+    let date_from = params.date_from.as_ref().and_then(|d| chrono::DateTime::parse_from_rfc3339(d).ok().map(|dt| dt.with_timezone(&chrono::Utc)));
+    let date_to = params.date_to.as_ref().and_then(|d| chrono::DateTime::parse_from_rfc3339(d).ok().map(|dt| dt.with_timezone(&chrono::Utc)));
+
+    // Parse sort
+    let sort = params.sort.as_ref().and_then(|s| match s.as_str() {
+        "relevance" => Some(SearchSort::Relevance),
+        "created_at" => Some(SearchSort::CreatedAt),
+        "last_activity_at" => Some(SearchSort::LastActivityAt),
+        "view_count" => Some(SearchSort::ViewCount),
+        "reply_count" => Some(SearchSort::ReplyCount),
+        "vote_count" => Some(SearchSort::VoteCount),
+        _ => None,
+    });
+
+    // Parse sort_dir
+    let sort_dir = params.sort_dir.as_ref().and_then(|s| match s.as_str() {
+        "asc" => Some(SortDirection::Asc),
+        "desc" => Some(SortDirection::Desc),
+        _ => None,
+    });
+
+    // Parse thread_type
+    let thread_type = params.thread_type.as_ref().and_then(|s| match s.as_str() {
+        "discussion" => Some(ThreadType::Discussion),
+        "question" => Some(ThreadType::Question),
+        "poll" => Some(ThreadType::Poll),
+        "article" => Some(ThreadType::Article),
+        _ => None,
+    });
+
     // Search threads
     let threads = match state
         .thread_service
-        .search(&params.q, params.category_id, params.author_id, &pagination)
+        .search(
+            &params.q,
+            params.category_id,
+            params.author_id,
+            thread_type,
+            params.prefix_id,
+            params.is_solved,
+            date_from,
+            date_to,
+            sort,
+            sort_dir,
+            &PaginationParams {
+                page: params.page,
+                per_page: params.per_page,
+            },
+        )
         .await
     {
         Ok(response) => response,
@@ -639,6 +692,47 @@ pub async fn search(
     };
 
     json_response(StatusCode::OK, result)
+}
+
+// Search suggestions handler
+#[utoipa::path(
+    get,
+    path = "/api/search/suggestions",
+    params(
+        ("q" = String, Query, description = "Search query for suggestions"),
+        ("limit" = Option<u32>, Query, description = "Maximum number of suggestions")
+    ),
+    responses(
+        (status = 200, description = "Search suggestions", body = SearchSuggestionsResponse),
+        (status = 400, description = "Validation error", body = ErrorResponse),
+    ),
+    tag = "search"
+)]
+pub async fn search_suggestions(
+    State(state): State<AppState>,
+    Query(params): Query<SearchSuggestionsParams>,
+) -> Response {
+    if params.q.trim().len() < 2 {
+        return json_response(StatusCode::OK, SearchSuggestionsResponse { suggestions: vec![] });
+    }
+
+    let limit = params.limit.unwrap_or(10) as i64;
+
+    let suggestions = match state.thread_service.search_suggestions(&params.q, limit).await {
+        Ok(s) => s,
+        Err(e) => {
+            return axum::response::IntoResponse::into_response((
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(ErrorResponse {
+                    error: e.to_string(),
+                    code: "SEARCH_SUGGESTIONS_FAILED".to_string(),
+                    details: None,
+                }),
+            ))
+        }
+    };
+
+    json_response(StatusCode::OK, SearchSuggestionsResponse { suggestions })
 }
 
 // Thread handlers

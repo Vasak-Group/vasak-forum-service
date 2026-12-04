@@ -1,7 +1,8 @@
 use crate::config::DatabaseConfig;
 use crate::domain::models::{
     Notification, NotificationListParams, PaginatedResponse, PaginationParams, PostReaction,
-    ReactionType, ThreadReaction, ThreadWatch, UserWatch,
+    ReactionType, SearchSuggestion, SearchSort, SortDirection, SuggestionType,
+    ThreadReaction, ThreadWatch, UserWatch,
 };
 use sqlx::{postgres::PgPoolOptions, PgPool};
 use std::time::Duration;
@@ -914,6 +915,13 @@ pub mod repositories {
             query: &str,
             category_id: Option<Uuid>,
             author_id: Option<Uuid>,
+            thread_type: Option<ThreadType>,
+            prefix_id: Option<Uuid>,
+            is_solved: Option<bool>,
+            date_from: Option<chrono::DateTime<chrono::Utc>>,
+            date_to: Option<chrono::DateTime<chrono::Utc>>,
+            sort: Option<crate::domain::models::SearchSort>,
+            sort_dir: Option<crate::domain::models::SortDirection>,
             pagination: &PaginationParams,
         ) -> Result<PaginatedResponse<ThreadWithDetails>> {
             let page = pagination.page();
@@ -936,6 +944,30 @@ pub mod repositories {
                 param_index += 1;
             }
 
+            if let Some(_type) = thread_type {
+                where_conditions.push(format!("t.thread_type = ${}", param_index));
+                param_index += 1;
+            }
+
+            if let Some(_prefix) = prefix_id {
+                where_conditions.push(format!("t.prefix_id = ${}", param_index));
+                param_index += 1;
+            }
+
+            if let Some(_solved) = is_solved {
+                where_conditions.push(format!("t.solution_post_id IS {} NULL", if is_solved.unwrap() { "NOT" } else { "" }));
+            }
+
+            if let Some(_from) = date_from {
+                where_conditions.push(format!("t.created_at >= ${}", param_index));
+                param_index += 1;
+            }
+
+            if let Some(_to) = date_to {
+                where_conditions.push(format!("t.created_at <= ${}", param_index));
+                param_index += 1;
+            }
+
             let where_clause = if where_conditions.is_empty() {
                 "".to_string()
             } else {
@@ -950,7 +982,36 @@ pub mod repositories {
             if let Some(auth_id) = author_id {
                 count_builder = count_builder.bind(auth_id);
             }
+            if let Some(t_type) = thread_type {
+                count_builder = count_builder.bind(t_type as ThreadType);
+            }
+            if let Some(p_id) = prefix_id {
+                count_builder = count_builder.bind(p_id);
+            }
+            if let Some(solved) = is_solved {
+                count_builder = count_builder.bind(solved);
+            }
+            if let Some(from) = date_from {
+                count_builder = count_builder.bind(from);
+            }
+            if let Some(to) = date_to {
+                count_builder = count_builder.bind(to);
+            }
             let total: i64 = count_builder.fetch_one(&self.pool).await?;
+
+            // Determine ORDER BY clause
+            let sort_field = match sort.unwrap_or(crate::domain::models::SearchSort::Relevance) {
+                crate::domain::models::SearchSort::Relevance => "rank".to_string(),
+                crate::domain::models::SearchSort::CreatedAt => "t.created_at".to_string(),
+                crate::domain::models::SearchSort::LastActivityAt => "t.last_activity_at".to_string(),
+                crate::domain::models::SearchSort::ViewCount => "t.view_count".to_string(),
+                crate::domain::models::SearchSort::ReplyCount => "t.reply_count".to_string(),
+                crate::domain::models::SearchSort::VoteCount => "(t.up_votes - t.down_votes)".to_string(),
+            };
+            let sort_direction = match sort_dir.unwrap_or(crate::domain::models::SortDirection::Desc) {
+                crate::domain::models::SortDirection::Asc => "ASC",
+                crate::domain::models::SortDirection::Desc => "DESC",
+            };
 
             let search_query = format!(
                 r#"
@@ -970,11 +1031,13 @@ pub mod repositories {
                 JOIN users u ON t.author_id = u.id
                 LEFT JOIN thread_prefixes tp ON t.prefix_id = tp.id
                 {}
-                ORDER BY rank DESC, t.is_pinned DESC, t.last_activity_at DESC
+                ORDER BY {} {} NULLS LAST, t.is_pinned DESC, t.last_activity_at DESC
                 LIMIT ${} OFFSET ${}
                 "#,
                 ts_query,
                 where_clause,
+                sort_field,
+                sort_direction,
                 param_index,
                 param_index + 1
             );
@@ -986,12 +1049,151 @@ pub mod repositories {
             if let Some(auth_id) = author_id {
                 query_builder = query_builder.bind(auth_id);
             }
+            if let Some(t_type) = thread_type {
+                query_builder = query_builder.bind(t_type as ThreadType);
+            }
+            if let Some(p_id) = prefix_id {
+                query_builder = query_builder.bind(p_id);
+            }
+            if let Some(solved) = is_solved {
+                query_builder = query_builder.bind(solved);
+            }
+            if let Some(from) = date_from {
+                query_builder = query_builder.bind(from);
+            }
+            if let Some(to) = date_to {
+                query_builder = query_builder.bind(to);
+            }
             query_builder = query_builder.bind(limit).bind(offset);
 
             let rows = query_builder.fetch_all(&self.pool).await?;
 
             let data = rows.iter().map(Self::row_to_thread_with_details).collect();
             Ok(PaginatedResponse::new(data, total, page, per_page))
+        }
+
+        // Search suggestions for autocomplete
+        pub async fn search_suggestions(&self, query: &str, limit: i64) -> Result<Vec<SearchSuggestion>> {
+            // Get query suggestions from thread titles
+            let title_suggestions = sqlx::query(
+                r#"
+                SELECT DISTINCT
+                    title as text,
+                    'query' as suggestion_type,
+                    COUNT(*) as count
+                FROM threads
+                WHERE title ILIKE $1
+                GROUP BY title
+                ORDER BY count DESC, title
+                LIMIT $2
+                "#,
+            )
+            .bind(format!("%{}%", query))
+            .bind(limit)
+            .fetch_all(&self.pool)
+            .await?
+            .into_iter()
+            .map(|row| SearchSuggestion {
+                text: row.get("text"),
+                suggestion_type: SuggestionType::Query,
+                count: Some(row.get("count")),
+            })
+            .collect::<Vec<_>>();
+
+            // Get tag/prefix suggestions
+            let prefix_suggestions = sqlx::query(
+                r#"
+                SELECT DISTINCT
+                    tp.name as text,
+                    'tag' as suggestion_type,
+                    COUNT(t.id) as count
+                FROM thread_prefixes tp
+                JOIN threads t ON tp.id = t.prefix_id
+                WHERE tp.name ILIKE $1
+                GROUP BY tp.name
+                ORDER BY count DESC, tp.name
+                LIMIT $2
+                "#,
+            )
+            .bind(format!("%{}%", query))
+            .bind(limit)
+            .fetch_all(&self.pool)
+            .await?
+            .into_iter()
+            .map(|row| SearchSuggestion {
+                text: row.get("text"),
+                suggestion_type: SuggestionType::Tag,
+                count: Some(row.get("count")),
+            })
+            .collect::<Vec<_>>();
+
+            // Get author suggestions
+            let author_suggestions = sqlx::query(
+                r#"
+                SELECT DISTINCT
+                    u.username as text,
+                    'author' as suggestion_type,
+                    COUNT(t.id) as count
+                FROM users u
+                JOIN threads t ON u.id = t.author_id
+                WHERE u.username ILIKE $1
+                GROUP BY u.username
+                ORDER BY count DESC, u.username
+                LIMIT $2
+                "#,
+            )
+            .bind(format!("%{}%", query))
+            .bind(limit)
+            .fetch_all(&self.pool)
+            .await?
+            .into_iter()
+            .map(|row| SearchSuggestion {
+                text: row.get("text"),
+                suggestion_type: SuggestionType::Author,
+                count: Some(row.get("count")),
+            })
+            .collect::<Vec<_>>();
+
+            // Get category suggestions
+            let category_suggestions = sqlx::query(
+                r#"
+                SELECT DISTINCT
+                    c.name as text,
+                    'category' as suggestion_type,
+                    COUNT(t.id) as count
+                FROM categories c
+                JOIN threads t ON c.id = t.category_id
+                WHERE c.name ILIKE $1
+                GROUP BY c.name
+                ORDER BY count DESC, c.name
+                LIMIT $2
+                "#,
+            )
+            .bind(format!("%{}%", query))
+            .bind(limit)
+            .fetch_all(&self.pool)
+            .await?
+            .into_iter()
+            .map(|row| SearchSuggestion {
+                text: row.get("text"),
+                suggestion_type: SuggestionType::Category,
+                count: Some(row.get("count")),
+            })
+            .collect::<Vec<_>>();
+
+            let mut all_suggestions = Vec::new();
+            all_suggestions.extend(title_suggestions);
+            all_suggestions.extend(prefix_suggestions);
+            all_suggestions.extend(author_suggestions);
+            all_suggestions.extend(category_suggestions);
+
+            // Sort by count descending and limit
+            all_suggestions.sort_by(|a, b| {
+                b.count.unwrap_or(0).cmp(&a.count.unwrap_or(0))
+            });
+            all_suggestions.truncate(limit as usize);
+
+            Ok(all_suggestions)
         }
 
         pub async fn increment_view_count(&self, id: Uuid) -> Result<()> {
