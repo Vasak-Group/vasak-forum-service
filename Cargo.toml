@@ -62,14 +62,14 @@ async-trait = "0.1"
 bigdecimal = { version = "0.4", features = ["serde"] }
 
 [workspace.package]
-version = "0.4.0"
+version = "0.5.0"
 edition = "2021"
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/Vasak-Group/vasak-forum-service"
 
 [package]
 name = "vasak_forum_service"
-version = "0.4.0"
+version = "0.5.0"
 edition = "2021"
 description = "VasakOS Forum Backend Service"
 license = "MIT OR Apache-2.0"
