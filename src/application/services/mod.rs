@@ -542,11 +542,34 @@ impl ThreadService {
         query: &str,
         category_id: Option<Uuid>,
         author_id: Option<Uuid>,
+        thread_type: Option<ThreadType>,
+        prefix_id: Option<Uuid>,
+        is_solved: Option<bool>,
+        date_from: Option<chrono::DateTime<chrono::Utc>>,
+        date_to: Option<chrono::DateTime<chrono::Utc>>,
+        sort: Option<SearchSort>,
+        sort_dir: Option<SortDirection>,
         pagination: &PaginationParams,
     ) -> Result<PaginatedResponse<ThreadWithDetails>> {
         self.thread_repo
-            .search(query, category_id, author_id, pagination)
+            .search(
+                query,
+                category_id,
+                author_id,
+                thread_type,
+                prefix_id,
+                is_solved,
+                date_from,
+                date_to,
+                sort,
+                sort_dir,
+                pagination,
+            )
             .await
+    }
+
+    pub async fn search_suggestions(&self, query: &str, limit: i64) -> Result<Vec<SearchSuggestion>> {
+        self.thread_repo.search_suggestions(query, limit).await
     }
 
     pub async fn update(

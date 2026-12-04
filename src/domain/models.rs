@@ -830,8 +830,45 @@ pub struct SearchThreadsParams {
     pub q: String,
     pub category_id: Option<Uuid>,
     pub author_id: Option<Uuid>,
+    pub thread_type: Option<ThreadType>,
+    pub prefix_id: Option<Uuid>,
+    pub is_solved: Option<bool>,
+    pub date_from: Option<chrono::DateTime<chrono::Utc>>,
+    pub date_to: Option<chrono::DateTime<chrono::Utc>>,
+    pub sort: Option<SearchSort>,
+    pub sort_dir: Option<SortDirection>,
     pub page: Option<u32>,
     pub per_page: Option<u32>,
+}
+
+#[derive(Debug, Deserialize, Serialize, Clone, Copy, PartialEq, Eq, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum SearchSort {
+    Relevance,
+    CreatedAt,
+    LastActivityAt,
+    ViewCount,
+    ReplyCount,
+    VoteCount,
+}
+
+#[derive(Debug, Deserialize, Serialize, Clone, Copy, PartialEq, Eq, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum SortDirection {
+    Asc,
+    Desc,
+}
+
+impl Default for SearchSort {
+    fn default() -> Self {
+        SearchSort::Relevance
+    }
+}
+
+impl Default for SortDirection {
+    fn default() -> Self {
+        SortDirection::Desc
+    }
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -839,6 +876,36 @@ pub struct SearchResult {
     pub threads: PaginatedResponse<ThreadWithDetails>,
     pub users: Vec<UserProfile>,
     pub categories: Vec<Category>,
+}
+
+// Search suggestions
+#[derive(Debug, Serialize, ToSchema)]
+pub struct SearchSuggestion {
+    pub text: String,
+    pub suggestion_type: SuggestionType,
+    pub count: Option<u64>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum SuggestionType {
+    Query,
+    Tag,
+    Author,
+    Category,
+}
+
+// Search suggestion response
+#[derive(Debug, Serialize, ToSchema)]
+pub struct SearchSuggestionsResponse {
+    pub suggestions: Vec<SearchSuggestion>,
+}
+
+#[derive(Debug, Deserialize, Validate, ToSchema)]
+pub struct SearchSuggestionsParams {
+    #[validate(length(min = 2, max = 200, message = "Query must be 2-200 characters"))]
+    pub q: String,
+    pub limit: Option<u32>,
 }
 
 #[cfg(test)]
