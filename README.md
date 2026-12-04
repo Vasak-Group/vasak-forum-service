@@ -10,6 +10,7 @@ Backend API for the VasakOS Forum, built with Rust, Axum, SQLx, and PostgreSQL.
 - **Serialization**: Serde
 - **API Docs**: utoipa (OpenAPI/Swagger)
 - **Observability**: tracing + OpenTelemetry
+- **Real-time**: WebSocket (Phase 4)
 
 ## Quick Start
 
@@ -50,6 +51,33 @@ See `.env.example` for all options. Key variables:
 | `APP_JWT__SECRET` | **Must change in production** - min 32 chars |
 | `APP_CORS__ALLOWED_ORIGINS` | Frontend origins |
 | `APP_EMAIL__SMTP_*` | Email configuration for verification |
+
+## API Endpoints
+
+### WebSocket (Real-time)
+
+```
+GET /api/ws?token=<JWT>
+```
+
+**Authentication**: Bearer token in Authorization header or `?token=` query param
+
+**Client Messages**:
+- `SubscribeThread { thread_id }` - Subscribe to thread updates
+- `UnsubscribeThread { thread_id }` - Unsubscribe from thread
+- `SubscribeNotifications` - Subscribe to user notifications
+- `Ping` - Heartbeat
+
+**Server Messages**:
+- `PostReactionAdded` - New reaction on a post
+- `ThreadReactionAdded` - New reaction on a thread
+- `NewPost` - New post in subscribed thread
+- `Notification` - New notification for user
+- `NotificationSummary` - Unread count update
+- `ThreadWatchStatus` / `UserWatchStatus` - Watch status changes
+- `Pong` - Heartbeat response
+- `Error` - Error message
+- `Subscribed` / `Unsubscribed` - Subscription confirmations
 
 ## API Endpoints
 
