@@ -1,7 +1,7 @@
 use crate::config::DatabaseConfig;
 use crate::domain::models::{
-    Notification, NotificationListParams, PaginatedResponse, PaginationParams, PostReaction,
-    ReactionType, SearchSuggestion, SearchSort, SortDirection, SuggestionType,
+    Notification, NotificationListParams, PaginatedResponse, PaginationParams, PollOption,
+    PostReaction, ReactionType, SearchSuggestion, SearchSort, SortDirection, SuggestionType,
     ThreadReaction, ThreadWatch, UserWatch,
 };
 use sqlx::{postgres::PgPoolOptions, PgPool};
@@ -1202,6 +1202,138 @@ pub mod repositories {
                 .execute(&self.pool)
                 .await?;
             Ok(())
+        }
+
+        // Poll voting methods
+        pub async fn get_poll_options(&self, thread_id: Uuid) -> Result<Vec<PollOption>> {
+            let rows = sqlx::query(
+                r#"
+                SELECT id, thread_id, text, vote_count
+                FROM poll_options
+                WHERE thread_id = $1
+                ORDER BY created_at
+                "#,
+            )
+            .bind(thread_id)
+            .fetch_all(&self.pool)
+            .await?;
+
+            Ok(rows
+                .into_iter()
+                .map(|row| PollOption {
+                    id: row.get("id"),
+                    text: row.get("text"),
+                    vote_count: row.get("vote_count"),
+                    voted: false, // Will be set by service layer
+                })
+                .collect())
+        }
+
+        pub async fn vote_poll(&self, thread_id: Uuid, user_id: Uuid, option_id: Uuid) -> Result<()> {
+            let mut tx = self.pool.begin().await?;
+
+            // Check if user already voted on this thread's poll
+            let existing: Option<Uuid> = sqlx::query_scalar(
+                r#"
+                SELECT pv.poll_option_id
+                FROM poll_votes pv
+                JOIN poll_options po ON pv.poll_option_id = po.id
+                WHERE po.thread_id = $1 AND pv.user_id = $2
+                "#,
+            )
+            .bind(thread_id)
+            .bind(user_id)
+            .fetch_optional(&mut *tx)
+            .await?;
+
+            if let Some(existing_option_id) = existing {
+                if existing_option_id == option_id {
+                    // User is removing their vote
+                    sqlx::query(
+                        "DELETE FROM poll_votes WHERE poll_option_id = $1 AND user_id = $2"
+                    )
+                    .bind(option_id)
+                    .bind(user_id)
+                    .execute(&mut *tx)
+                    .await?;
+
+                    sqlx::query(
+                        "UPDATE poll_options SET vote_count = vote_count - 1 WHERE id = $1"
+                    )
+                    .bind(option_id)
+                    .execute(&mut *tx)
+                    .await?;
+                } else {
+                    // User is changing their vote
+                    sqlx::query(
+                        "DELETE FROM poll_votes WHERE poll_option_id = $1 AND user_id = $2"
+                    )
+                    .bind(existing_option_id)
+                    .bind(user_id)
+                    .execute(&mut *tx)
+                    .await?;
+
+                    sqlx::query(
+                        "UPDATE poll_options SET vote_count = vote_count - 1 WHERE id = $1"
+                    )
+                    .bind(existing_option_id)
+                    .execute(&mut *tx)
+                    .await?;
+
+                    sqlx::query(
+                        "INSERT INTO poll_votes (poll_option_id, user_id, thread_id) VALUES ($1, $2, $3)"
+                    )
+                    .bind(option_id)
+                    .bind(user_id)
+                    .bind(thread_id)
+                    .execute(&mut *tx)
+                    .await?;
+
+                    sqlx::query(
+                        "UPDATE poll_options SET vote_count = vote_count + 1 WHERE id = $1"
+                    )
+                    .bind(option_id)
+                    .execute(&mut *tx)
+                    .await?;
+                }
+            } else {
+                // New vote
+                sqlx::query(
+                    "INSERT INTO poll_votes (poll_option_id, user_id, thread_id) VALUES ($1, $2, $3)"
+                )
+                .bind(option_id)
+                .bind(user_id)
+                .bind(thread_id)
+                .execute(&mut *tx)
+                .await?;
+
+                sqlx::query(
+                    "UPDATE poll_options SET vote_count = vote_count + 1 WHERE id = $1"
+                )
+                .bind(option_id)
+                .execute(&mut *tx)
+                .await?;
+            }
+
+            tx.commit().await?;
+            Ok(())
+        }
+
+        pub async fn get_user_poll_vote(&self, thread_id: Uuid, user_id: Uuid) -> Result<Option<Uuid>> {
+            let option_id: Option<Uuid> = sqlx::query_scalar(
+                r#"
+                SELECT pv.poll_option_id
+                FROM poll_votes pv
+                JOIN poll_options po ON pv.poll_option_id = po.id
+                WHERE po.thread_id = $1 AND pv.user_id = $2
+                "#,
+            )
+            .bind(thread_id)
+            .bind(user_id)
+            .fetch_optional(&self.pool)
+            .await?;
+
+            Ok(option_id)
         }
 
         pub async fn update(&self, id: Uuid, req: &UpdateThreadRequest) -> Result<Thread> {

@@ -1732,6 +1732,67 @@ pub async fn get_thread_watch_status(
 
 #[utoipa::path(
     post,
+    path = "/api/threads/{thread_id}/poll/vote",
+    params(
+        ("thread_id" = Uuid, Path, description = "Thread ID")
+    ),
+    request_body = VotePollRequest,
+    responses(
+        (status = 200, description = "Poll voted", body = PollResults),
+        (status = 400, description = "Validation error", body = ErrorResponse),
+        (status = 401, description = "Unauthorized", body = ErrorResponse),
+        (status = 404, description = "Thread not found or not a poll", body = ErrorResponse)
+    ),
+    security(("bearer_auth" = [])),
+    tag = "threads"
+)]
+pub async fn vote_poll(
+    State(state): State<AppState>,
+    AuthUser(user): AuthUser,
+    Path(thread_id): Path<Uuid>,
+    Json(payload): Json<VotePollRequest>,
+) -> Response {
+    match state
+        .thread_service
+        .vote_poll(thread_id, user.id, payload.option_id)
+        .await
+    {
+        Ok(results) => json_response(StatusCode::OK, results),
+        Err(e) => server_error(e),
+    }
+}
+
+#[utoipa::path(
+    get,
+    path = "/api/threads/{thread_id}/poll/results",
+    params(
+        ("thread_id" = Uuid, Path, description = "Thread ID")
+    ),
+    responses(
+        (status = 200, description = "Poll results", body = PollResults),
+        (status = 401, description = "Unauthorized", body = ErrorResponse),
+        (status = 404, description = "Thread not found or not a poll", body = ErrorResponse)
+    ),
+    security(("bearer_auth" = [])),
+    tag = "threads"
+)]
+pub async fn get_poll_results(
+    State(state): State<AppState>,
+    AuthUser(user): AuthUser,
+    Path(thread_id): Path<Uuid>,
+) -> Response {
+    match state
+        .thread_service
+        .get_poll_results(thread_id, Some(user.id))
+        .await
+    {
+        Ok(results) => json_response(StatusCode::OK, results),
+        Err(e) => server_error(e),
+    }
+}
+
+#[utoipa::path(
+    post,
     path = "/api/users/{user_id}/watch",
     responses(
         (status = 200, description = "User watched", body = UserWatch),

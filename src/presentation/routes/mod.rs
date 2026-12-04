@@ -145,7 +145,8 @@ pub fn create_router(
             get(get_thread_by_slug),
         )
         .route("/:thread_id/posts", get(list_posts))
-        .route("/:thread_id/posts", post(create_post));
+        .route("/:thread_id/posts", post(create_post))
+        .route("/:thread_id/poll/vote", post(vote_poll));
 
     let post_routes = Router::new()
         .route("/:id", put(update_post))

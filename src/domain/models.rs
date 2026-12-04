@@ -485,6 +485,27 @@ pub struct PollOptionResult {
     pub percentage: f64,
 }
 
+#[derive(Debug, Serialize, Deserialize, ToSchema)]
+pub struct PollOption {
+    pub id: Uuid,
+    pub text: String,
+    pub vote_count: i64,
+    pub voted: bool,
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct VotePollRequest {
+    pub option_id: Uuid,
+}
+
+#[derive(Debug, Serialize, Deserialize, ToSchema)]
+pub struct PollOption {
+    pub id: Uuid,
+    pub text: String,
+    pub vote_count: i64,
+    pub voted: bool,
+}
+
 #[derive(Debug, Serialize, ToSchema)]
 pub struct ThreadPrefixResponse {
     pub id: Uuid,
