@@ -196,6 +196,58 @@ pub mod repositories {
             Ok(row.map(|row| Self::row_to_user(&row)))
         }
 
+        pub async fn ban_user(
+            &self,
+            id: Uuid,
+            reason: String,
+            banned_until: Option<DateTime<Utc>>,
+            banned_by: Option<Uuid>,
+        ) -> Result<Option<User>> {
+            let row = sqlx::query(
+                r#"
+                UPDATE users
+                SET is_active = FALSE,
+                    banned_until = $1,
+                    ban_reason = $2,
+                    banned_by = $3,
+                    updated_at = $4
+                WHERE id = $5
+                RETURNING *
+                "#,
+            )
+            .bind(banned_until)
+            .bind(reason)
+            .bind(banned_by)
+            .bind(Utc::now())
+            .bind(id)
+            .fetch_optional(&self.pool)
+            .await?;
+            Ok(row.map(|row| Self::row_to_user(&row)))
+        }
+
+        pub async fn unban_user(
+            &self,
+            id: Uuid,
+        ) -> Result<Option<User>> {
+            let row = sqlx::query(
+                r#"
+                UPDATE users
+                SET is_active = TRUE,
+                    banned_until = NULL,
+                    ban_reason = NULL,
+                    banned_by = NULL,
+                    updated_at = $1
+                WHERE id = $2
+                RETURNING *
+                "#,
+            )
+            .bind(Utc::now())
+            .bind(id)
+            .fetch_optional(&self.pool)
+            .await?;
+            Ok(row.map(|row| Self::row_to_user(&row)))
+        }
+
         pub async fn update_last_login(&self, id: Uuid) -> Result<()> {
             sqlx::query("UPDATE users SET last_login_at = $1, updated_at = $1 WHERE id = $2")
                 .bind(Utc::now())
@@ -402,6 +454,9 @@ pub mod repositories {
                 last_login_at: row.get("last_login_at"),
                 created_at: row.get("created_at"),
                 updated_at: row.get("updated_at"),
+                banned_until: row.get("banned_until"),
+                ban_reason: row.get("ban_reason"),
+                banned_by: row.get("banned_by"),
                 total_xp: row.get("total_xp"),
                 current_level: row.get("current_level"),
                 streak_days: row.get("streak_days"),

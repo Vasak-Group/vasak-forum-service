@@ -21,6 +21,10 @@ pub struct User {
     pub last_login_at: Option<DateTime<Utc>>,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
+    // Ban/suspension fields
+    pub banned_until: Option<DateTime<Utc>>,
+    pub ban_reason: Option<String>,
+    pub banned_by: Option<Uuid>,
     // Gamification fields
     pub total_xp: i64,
     pub current_level: i32,
@@ -671,6 +675,10 @@ pub struct AdminUser {
     pub is_email_verified: bool,
     pub is_active: bool,
     pub created_at: DateTime<Utc>,
+    // Ban/suspension fields
+    pub banned_until: Option<DateTime<Utc>>,
+    pub ban_reason: Option<String>,
+    pub banned_by: Option<Uuid>,
     // Gamification summary
     pub total_xp: i64,
     pub current_level: i32,
@@ -690,6 +698,9 @@ impl From<User> for AdminUser {
             is_email_verified: user.is_email_verified,
             is_active: user.is_active,
             created_at: user.created_at,
+            banned_until: user.banned_until,
+            ban_reason: user.ban_reason,
+            banned_by: user.banned_by,
             total_xp: user.total_xp,
             current_level: user.current_level,
             streak_days: user.streak_days,
@@ -714,6 +725,176 @@ impl From<User> for UserProfile {
             streak_days: user.streak_days,
         }
     }
+}
+
+/// Moderation action types
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, sqlx::Type, ToSchema)]
+#[serde(rename_all = "snake_case")]
+#[sqlx(type_name = "moderation_action", rename_all = "snake_case")]
+pub enum ModerationAction {
+    UserBan,
+    UserUnban,
+    UserSuspend,
+    UserUnsuspend,
+    ThreadLock,
+    ThreadUnlock,
+    ThreadPin,
+    ThreadUnpin,
+    ThreadDelete,
+    PostDelete,
+    PostMarkSolution,
+    PostUnmarkSolution,
+    ReportResolve,
+    ReportDismiss,
+    CategoryCreate,
+    CategoryUpdate,
+    CategoryDelete,
+    UserNoteAdd,
+    UserNoteUpdate,
+    UserNoteDelete,
+}
+
+/// Moderation log entry
+#[derive(Debug, Clone, Serialize, Deserialize, FromRow, ToSchema)]
+pub struct ModerationLog {
+    pub id: Uuid,
+    pub moderator_id: Uuid,
+    pub target_user_id: Option<Uuid>,
+    pub target_thread_id: Option<Uuid>,
+    pub target_post_id: Option<Uuid>,
+    pub action: ModerationAction,
+    pub reason: Option<String>,
+    pub details: Option<serde_json::Value>,
+    pub created_at: DateTime<Utc>,
+}
+
+/// Moderation log with context for admin views
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct ModerationLogWithContext {
+    pub id: Uuid,
+    pub moderator_id: Uuid,
+    pub moderator_username: String,
+    pub target_user_id: Option<Uuid>,
+    pub target_username: Option<String>,
+    pub target_thread_id: Option<Uuid>,
+    pub target_thread_title: Option<String>,
+    pub target_post_id: Option<Uuid>,
+    pub action: ModerationAction,
+    pub reason: Option<String>,
+    pub details: Option<serde_json::Value>,
+    pub created_at: DateTime<Utc>,
+}
+
+/// Moderation log list parameters
+#[derive(Debug, Deserialize, Validate, ToSchema)]
+pub struct ModerationLogListParams {
+    pub moderator_id: Option<Uuid>,
+    pub target_user_id: Option<Uuid>,
+    pub action: Option<ModerationAction>,
+    pub date_from: Option<DateTime<Utc>>,
+    pub date_to: Option<DateTime<Utc>>,
+    pub page: Option<u32>,
+    pub per_page: Option<u32>,
+}
+
+/// User note (moderator note on a user)
+#[derive(Debug, Clone, Serialize, Deserialize, FromRow, ToSchema)]
+pub struct UserNote {
+    pub id: Uuid,
+    pub user_id: Uuid,
+    pub moderator_id: Uuid,
+    pub note: String,
+    pub is_private: bool,
+    pub created_at: DateTime<Utc>,
+    pub updated_at: DateTime<Utc>,
+}
+
+/// User note with context for admin views
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct UserNoteWithContext {
+    pub id: Uuid,
+    pub user_id: Uuid,
+    pub username: String,
+    pub moderator_id: Uuid,
+    pub moderator_username: String,
+    pub note: String,
+    pub is_private: bool,
+    pub created_at: DateTime<Utc>,
+    pub updated_at: DateTime<Utc>,
+}
+
+/// Create user note request
+#[derive(Debug, Deserialize, Validate, ToSchema)]
+pub struct CreateUserNoteRequest {
+    #[validate(length(min = 1, max = 2000, message = "Note must be 1-2000 characters"))]
+    pub note: String,
+    pub is_private: Option<bool>,
+}
+
+/// Update user note request
+#[derive(Debug, Deserialize, Validate, ToSchema)]
+pub struct UpdateUserNoteRequest {
+    #[validate(length(min = 1, max = 2000, message = "Note must be 1-2000 characters"))]
+    pub note: Option<String>,
+    pub is_private: Option<bool>,
+}
+
+/// Ban/suspend user request
+#[derive(Debug, Deserialize, Validate, ToSchema)]
+pub struct BanUserRequest {
+    #[validate(length(min = 1, max = 500, message = "Reason must be 1-500 characters"))]
+    pub reason: String,
+    pub duration_days: Option<u32>,
+    pub permanent: Option<bool>,
+}
+
+/// Unban/unsuspend user request
+#[derive(Debug, Deserialize, Validate, ToSchema)]
+pub struct UnbanUserRequest {
+    #[validate(length(max = 500, message = "Reason must be at most 500 characters"))]
+    pub reason: Option<String>,
+}
+
+/// Create user note request (for moderation logs)
+#[derive(Debug, Deserialize, Validate, ToSchema)]
+pub struct CreateModerationNoteRequest {
+    #[validate(length(min = 1, max = 2000, message = "Note must be 1-2000 characters"))]
+    pub note: String,
+    pub is_private: Option<bool>,
+}
+
+/// Update moderation note request
+#[derive(Debug, Deserialize, Validate, ToSchema)]
+pub struct UpdateModerationNoteRequest {
+    #[validate(length(min = 1, max = 2000, message = "Note must be 1-2000 characters"))]
+    pub note: Option<String>,
+    pub is_private: Option<bool>,
+}
+
+/// Moderation log list params for admin views
+#[derive(Debug, Deserialize, Validate, ToSchema)]
+pub struct ModerationLogParams {
+    pub moderator_id: Option<Uuid>,
+    pub target_user_id: Option<Uuid>,
+    pub action: Option<ModerationAction>,
+    pub date_from: Option<DateTime<Utc>>,
+    pub date_to: Option<DateTime<Utc>>,
+    pub page: Option<u32>,
+    pub per_page: Option<u32>,
+}
+
+/// Moderation statistics
+#[derive(Debug, Serialize, ToSchema)]
+pub struct ModerationStats {
+    pub total_bans: u64,
+    pub total_suspensions: u64,
+    pub total_reports_resolved: u64,
+    pub total_reports_pending: u64,
+    pub total_threads_locked: u64,
+    pub total_posts_deleted: u64,
+    pub actions_today: u64,
+    pub actions_this_week: u64,
+    pub actions_this_month: u64,
 }
 
 /// Detailed gamification profile for a user
@@ -1023,6 +1204,9 @@ mod tests {
             last_login_at: None,
             created_at: now,
             updated_at: now,
+            banned_until: None,
+            ban_reason: None,
+            banned_by: None,
             total_xp: 0,
             current_level: 1,
             streak_days: 0,

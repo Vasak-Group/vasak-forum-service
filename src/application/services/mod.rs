@@ -74,6 +74,9 @@ impl UserService {
             last_login_at: None,
             created_at: now,
             updated_at: now,
+            banned_until: None,
+            ban_reason: None,
+            banned_by: None,
             total_xp: 0,
             current_level: 1,
             streak_days: 0,
@@ -263,6 +266,64 @@ impl UserService {
             .update_admin_fields(target_id, req.role, req.is_active)
             .await?
             .ok_or_else(|| anyhow!("User not found"))?;
+        Ok(user.into())
+    }
+
+    pub async fn ban_user(
+        &self,
+        actor_id: Uuid,
+        target_id: Uuid,
+        actor_role: UserRole,
+        req: BanUserRequest,
+    ) -> Result<AdminUser> {
+        if !actor_role.is_moderator_or_admin() {
+            return Err(anyhow!("Insufficient permissions"));
+        }
+        if actor_id == target_id {
+            return Err(anyhow!("Cannot ban yourself"));
+        }
+
+        let duration = if req.permanent.unwrap_or(false) {
+            None
+        } else {
+            req.duration_days.map(|days| Utc::now() + chrono::Duration::days(days as i64))
+        };
+
+        let user = self
+            .user_repo
+            .ban_user(target_id, req.reason, duration, Some(actor_id))
+            .await?
+            .ok_or_else(|| anyhow!("User not found"))?;
+
+        // Log moderation action
+        // TODO: Add moderation log entry
+
+        Ok(user.into())
+    }
+
+    pub async fn unban_user(
+        &self,
+        actor_id: Uuid,
+        target_id: Uuid,
+        actor_role: UserRole,
+        _req: UnbanUserRequest,
+    ) -> Result<AdminUser> {
+        if !actor_role.is_moderator_or_admin() {
+            return Err(anyhow!("Insufficient permissions"));
+        }
+        if actor_id == target_id {
+            return Err(anyhow!("Cannot unban yourself"));
+        }
+
+        let user = self
+            .user_repo
+            .unban_user(target_id)
+            .await?
+            .ok_or_else(|| anyhow!("User not found"))?;
+
+        // Log moderation action
+        // TODO: Add moderation log entry
+
         Ok(user.into())
     }
 }
