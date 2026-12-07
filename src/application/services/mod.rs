@@ -558,7 +558,8 @@ impl ThreadService {
             // Could verify prefix belongs to category here
         }
 
-        let slug = Self::generate_slug(&req.title);
+        let base_slug = Self::generate_slug(&req.title);
+        let slug = Self::ensure_unique_slug(&self.thread_repo, base_slug).await?;
         let now = Utc::now();
 
         // Build poll_options JSON if provided
@@ -842,8 +843,19 @@ impl ThreadService {
             .collect::<Vec<_>>()
             .join("-");
 
-        let suffix = Uuid::new_v4().to_string()[..8].to_string();
-        format!("{}-{}", base, suffix)
+        base
+    }
+
+    async fn ensure_unique_slug(repo: &ThreadRepository, base_slug: String) -> Result<String> {
+        let mut slug = base_slug.clone();
+        let mut counter = 1;
+        
+        while repo.find_by_slug_only(&slug).await?.is_some() {
+            slug = format!("{}-{}", base_slug, counter);
+            counter += 1;
+        }
+        
+        Ok(slug)
     }
 }
 

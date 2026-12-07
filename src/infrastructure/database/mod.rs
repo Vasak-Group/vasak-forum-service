@@ -1132,6 +1132,18 @@ pub mod repositories {
             Ok(row.map(|r| Self::row_to_thread_with_details(&r)))
         }
 
+        pub async fn find_by_slug_only(&self, slug: &str) -> Result<Option<Thread>> {
+            let row = sqlx::query(
+                r#"
+                SELECT * FROM threads WHERE slug = $1
+                "#,
+            )
+            .bind(slug)
+            .fetch_optional(&self.pool)
+            .await?;
+            Ok(row.map(|r| Self::row_to_thread(&r)))
+        }
+
         pub async fn list(
             &self,
             category_id: Option<Uuid>,
@@ -1706,8 +1718,8 @@ pub mod repositories {
                 prefix_slug: row.get("prefix_slug"),
                 prefix_color: row.get("prefix_color"),
                 // Phase 2: Reaction info
-                user_reaction: row.get("user_reaction"),
-                reaction_counts: row.get("reaction_counts"),
+                user_reaction: row.try_get("user_reaction").ok().and_then(|v: Option<String>| v.and_then(|s| s.parse().ok())),
+                reaction_counts: row.try_get("reaction_counts").ok().and_then(|v: Option<serde_json::Value>| v),
             }
         }
     }
@@ -2024,9 +2036,9 @@ pub mod repositories {
                 author_display_name: row.get("author_display_name"),
                 author_avatar_url: row.get("author_avatar_url"),
                 author_role: row.get("author_role"),
-                user_vote: row.get("user_vote"),
-                user_reaction: row.get("user_reaction"),
-                reaction_counts: row.get("reaction_counts"),
+                user_vote: row.try_get("user_vote").ok().flatten(),
+                user_reaction: row.try_get("user_reaction").ok().and_then(|v: Option<String>| v.and_then(|s| s.parse().ok())),
+                reaction_counts: row.try_get("reaction_counts").ok().and_then(|v: Option<serde_json::Value>| v),
             }
         }
     }

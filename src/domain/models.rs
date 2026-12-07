@@ -207,8 +207,8 @@ pub struct Post {
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
     // Phase 1: Vote counts for question type
-    pub up_votes: i64,
-    pub down_votes: i64,
+    pub up_votes: i32,
+    pub down_votes: i32,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, FromRow, ToSchema)]

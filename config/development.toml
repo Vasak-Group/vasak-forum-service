@@ -4,7 +4,7 @@ port = 3066
 workers = 1
 
 [database]
-url = "postgres://postgres:postgres@localhost:5432/vasak_forum"
+url = "postgres://postgres:changeme@localhost:5432/vasak_forum"
 max_connections = 10
 min_connections = 2
 acquire_timeout = 30

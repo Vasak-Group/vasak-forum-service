@@ -1,0 +1,58 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            SELECT id as user_id, total_xp, current_level, streak_days,\n                   last_activity_at, last_login_at, updated_at\n            FROM users\n            WHERE id = $1\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "user_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "total_xp",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 2,
+        "name": "current_level",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 3,
+        "name": "streak_days",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 4,
+        "name": "last_activity_at",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 5,
+        "name": "last_login_at",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 6,
+        "name": "updated_at",
+        "type_info": "Timestamptz"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      true,
+      true,
+      false
+    ]
+  },
+  "hash": "b0842f9a804b58ddbd7439dcc55c64d1617ab24d7017cd93c3aa9db746dcea9f"
+}
