@@ -6,7 +6,7 @@ CREATE TYPE reaction_type AS ENUM ('like', 'love', 'useful', 'funny', 'disagree'
 
 -- 2. Post reactions table
 CREATE TABLE IF NOT EXISTS post_reactions (
-    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     post_id UUID NOT NULL REFERENCES posts(id) ON DELETE CASCADE,
     user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     reaction_type reaction_type NOT NULL,
@@ -19,7 +19,7 @@ CREATE INDEX IF NOT EXISTS idx_post_reactions_user_id ON post_reactions(user_id)
 
 -- 3. Thread reactions table (for OP reactions)
 CREATE TABLE IF NOT EXISTS thread_reactions (
-    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     thread_id UUID NOT NULL REFERENCES threads(id) ON DELETE CASCADE,
     user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     reaction_type reaction_type NOT NULL,
@@ -32,7 +32,7 @@ CREATE INDEX IF NOT EXISTS idx_thread_reactions_user_id ON thread_reactions(user
 
 -- 4. Notifications table
 CREATE TABLE IF NOT EXISTS notifications (
-    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     type VARCHAR(50) NOT NULL, -- 'mention', 'reaction', 'reply', 'solution', 'achievement', 'reply_watched', 'quote'
     title VARCHAR(200) NOT NULL,
@@ -48,7 +48,7 @@ CREATE INDEX IF NOT EXISTS idx_notifications_created_at ON notifications(created
 
 -- 5. Thread watches (subscribe to thread activity)
 CREATE TABLE IF NOT EXISTS thread_watches (
-    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     thread_id UUID NOT NULL REFERENCES threads(id) ON DELETE CASCADE,
     user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
@@ -60,7 +60,7 @@ CREATE INDEX IF NOT EXISTS idx_thread_watches_user_id ON thread_watches(user_id)
 
 -- 6. User watches (subscribe to user activity)
 CREATE TABLE IF NOT EXISTS user_watches (
-    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     watcher_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     watched_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),

@@ -1,15 +1,15 @@
 -- Initial schema for Vasak Forum
 -- Run with: sqlx migrate run
 
--- Enable UUID extension
-CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
+-- Enable UUID extension (pgcrypto provides gen_random_uuid())
+CREATE EXTENSION IF NOT EXISTS "pgcrypto";
 
 -- User roles enum
 CREATE TYPE user_role AS ENUM ('user', 'moderator', 'admin');
 
 -- Users table
 CREATE TABLE users (
-    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     email VARCHAR(255) NOT NULL UNIQUE,
     username VARCHAR(30) NOT NULL UNIQUE,
     password_hash VARCHAR(255) NOT NULL,
@@ -30,7 +30,7 @@ CREATE INDEX idx_users_username ON users(username);
 
 -- Categories table
 CREATE TABLE categories (
-    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     name VARCHAR(50) NOT NULL,
     slug VARCHAR(50) NOT NULL UNIQUE,
     description TEXT,
@@ -44,7 +44,7 @@ CREATE TABLE categories (
 
 -- Threads table
 CREATE TABLE threads (
-    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     category_id UUID NOT NULL REFERENCES categories(id) ON DELETE CASCADE,
     author_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     title VARCHAR(200) NOT NULL,
@@ -68,7 +68,7 @@ CREATE INDEX idx_threads_is_pinned ON threads(is_pinned DESC, last_activity_at D
 
 -- Posts table
 CREATE TABLE posts (
-    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     thread_id UUID NOT NULL REFERENCES threads(id) ON DELETE CASCADE,
     author_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     content TEXT NOT NULL,
@@ -105,8 +105,8 @@ CREATE TRIGGER update_posts_updated_at BEFORE UPDATE ON posts
 
 -- Default categories
 INSERT INTO categories (id, name, slug, description, icon, color, sort_order) VALUES
-    (uuid_generate_v4(), 'General', 'general', 'General discussions', 'chat', '#3B82F6', 1),
-    (uuid_generate_v4(), 'Announcements', 'announcements', 'Official announcements', 'megaphone', '#EF4444', 0),
-    (uuid_generate_v4(), 'Help & Support', 'help-support', 'Get help with VasakOS', 'help-circle', '#10B981', 2),
-    (uuid_generate_v4(), 'Development', 'development', 'Development discussions', 'code', '#8B5CF6', 3),
-    (uuid_generate_v4(), 'Off-Topic', 'off-topic', 'Anything else', 'coffee', '#F59E0B', 4);
+    (gen_random_uuid(), 'General', 'general', 'General discussions', 'chat', '#3B82F6', 1),
+    (gen_random_uuid(), 'Announcements', 'announcements', 'Official announcements', 'megaphone', '#EF4444', 0),
+    (gen_random_uuid(), 'Help & Support', 'help-support', 'Get help with VasakOS', 'help-circle', '#10B981', 2),
+    (gen_random_uuid(), 'Development', 'development', 'Development discussions', 'code', '#8B5CF6', 3),
+    (gen_random_uuid(), 'Off-Topic', 'off-topic', 'Anything else', 'coffee', '#F59E0B', 4);

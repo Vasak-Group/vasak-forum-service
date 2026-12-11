@@ -11,7 +11,7 @@ CREATE INDEX IF NOT EXISTS idx_users_banned_until ON users(banned_until);
 
 -- 2. Moderation log table
 CREATE TABLE IF NOT EXISTS moderation_logs (
-    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     moderator_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     target_user_id UUID REFERENCES users(id) ON DELETE SET NULL,
     target_thread_id UUID REFERENCES threads(id) ON DELETE SET NULL,
@@ -28,7 +28,7 @@ CREATE INDEX IF NOT EXISTS idx_moderation_logs_created_at ON moderation_logs(cre
 
 -- 3. User notes table (for moderator notes on users)
 CREATE TABLE IF NOT EXISTS user_notes (
-    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     moderator_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     note TEXT NOT NULL,

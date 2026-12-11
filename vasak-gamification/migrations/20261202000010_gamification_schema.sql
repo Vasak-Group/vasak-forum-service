@@ -14,7 +14,7 @@ CREATE INDEX IF NOT EXISTS idx_users_current_level ON users(current_level);
 
 -- 2. XP Transaction Ledger (immutable, append-only)
 CREATE TABLE IF NOT EXISTS xp_transactions (
-    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     amount BIGINT NOT NULL, -- positive or negative
     source_type TEXT NOT NULL CHECK (source_type IN ('activity', 'achievement', 'bonus_event', 'admin_grant')),
@@ -33,7 +33,7 @@ CREATE INDEX idx_xp_transactions_created_by ON xp_transactions(created_by);
 
 -- 3. Achievements definition
 CREATE TABLE IF NOT EXISTS achievements (
-    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     slug TEXT NOT NULL UNIQUE,
     name TEXT NOT NULL,
     description TEXT NOT NULL,
@@ -69,7 +69,7 @@ CREATE INDEX idx_user_achievements_current_tier ON user_achievements(current_tie
 
 -- 5. XP Modifiers (Global events, role-based, user-targeted)
 CREATE TABLE IF NOT EXISTS xp_modifiers (
-    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     name TEXT NOT NULL,
     multiplier NUMERIC(4,2) NOT NULL CHECK (multiplier > 0 AND multiplier <= 10),
     target_type TEXT NOT NULL CHECK (target_type IN ('global', 'role', 'user')),
@@ -101,7 +101,7 @@ CREATE INDEX idx_user_boosters_expires ON user_boosters(expires_at);
 
 -- 7. Gamification Ranks (visual ranks by level)
 CREATE TABLE IF NOT EXISTS gamification_ranks (
-    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     name TEXT NOT NULL UNIQUE,
     min_level INT NOT NULL DEFAULT 1,
     max_level INT, -- NULL = no upper bound
@@ -116,7 +116,7 @@ CREATE INDEX idx_gamification_ranks_level ON gamification_ranks(min_level);
 
 -- 8. Special Ranks (manual awards, coexist with gamification)
 CREATE TABLE IF NOT EXISTS special_ranks (
-    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     name TEXT NOT NULL UNIQUE,
     description TEXT,
     icon TEXT,
