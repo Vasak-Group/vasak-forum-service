@@ -17,7 +17,7 @@ CREATE INDEX IF NOT EXISTS idx_threads_thread_type ON threads(thread_type);
 
 -- 3. Thread prefixes table
 CREATE TABLE IF NOT EXISTS thread_prefixes (
-    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     category_id UUID NOT NULL REFERENCES categories(id) ON DELETE CASCADE,
     name VARCHAR(30) NOT NULL,
     slug VARCHAR(30) NOT NULL,
@@ -39,7 +39,7 @@ CREATE INDEX IF NOT EXISTS idx_threads_prefix_id ON threads(prefix_id);
 
 -- 5. Post votes table (for question type up/down votes)
 CREATE TABLE IF NOT EXISTS post_votes (
-    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     post_id UUID NOT NULL REFERENCES posts(id) ON DELETE CASCADE,
     user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     vote_type VARCHAR(10) NOT NULL CHECK (vote_type IN ('up', 'down')),

@@ -1,6 +1,6 @@
 -- Poll options table
 CREATE TABLE IF NOT EXISTS poll_options (
-    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     thread_id UUID NOT NULL REFERENCES threads(id) ON DELETE CASCADE,
     text VARCHAR(200) NOT NULL,
     vote_count INTEGER NOT NULL DEFAULT 0,
@@ -12,7 +12,7 @@ CREATE INDEX IF NOT EXISTS idx_poll_options_thread_id ON poll_options(thread_id)
 
 -- Poll votes table
 CREATE TABLE IF NOT EXISTS poll_votes (
-    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     poll_option_id UUID NOT NULL REFERENCES poll_options(id) ON DELETE CASCADE,
     user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     thread_id UUID NOT NULL REFERENCES threads(id) ON DELETE CASCADE,

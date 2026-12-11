@@ -54,7 +54,7 @@ access_token_ttl_minutes = 30
 refresh_token_ttl_days = 30
 
 [database]
-url = "postgres://postgres:changeme@localhost:5432/vasak_forum"
+url = "postgres://pato@localhost:5432/vasak_forum"
 max_connections = 20
 min_connections = 5
 acquire_timeout = 30
@@ -82,7 +82,7 @@ mod tests {
         assert_eq!(jwt.issuer, "vasakos");
         assert_eq!(
             database.url,
-            "postgres://postgres:changeme@localhost:5432/vasak_forum"
+            "postgres://pato@localhost:5432/vasak_forum"
         );
         assert_eq!(redis.url, "redis://localhost:6379");
         assert_eq!(server.host, "0.0.0.0");
@@ -107,7 +107,7 @@ secret = "custom-secret"
         assert_eq!(jwt.secret, "custom-secret"); // Overridden
         assert_eq!(
             database.url,
-            "postgres://postgres:changeme@localhost:5432/vasak_forum"
+            "postgres://pato@localhost:5432/vasak_forum"
         ); // From defaults
     }
 }
