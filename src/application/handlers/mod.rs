@@ -1,5 +1,5 @@
 use crate::application::services::{
-    CategoryService, NotificationService, PostService, ReactionService, ReportService,
+    CategoryService, ForumService, NotificationService, PostService, ReactionService, ReportService,
     ThreadService, UserService, WatchService,
 };
 use crate::domain::models::{
@@ -34,6 +34,7 @@ use validator::Validate;
 pub struct AppState {
     pub user_service: Arc<UserService>,
     pub category_service: Arc<CategoryService>,
+    pub forum_service: Arc<ForumService>,
     pub thread_service: Arc<ThreadService>,
     pub post_service: Arc<PostService>,
     pub report_service: Arc<ReportService>,
@@ -718,6 +719,213 @@ pub async fn search_suggestions(
     json_response(StatusCode::OK, SearchSuggestionsResponse { suggestions })
 }
 
+// Forum handlers
+#[utoipa::path(
+    get,
+    path = "/api/categories/{category_id}/forums",
+    params(
+        ("category_id" = Uuid, Path, description = "Category ID"),
+        ("include_inactive" = Option<bool>, Query, description = "Include inactive forums")
+    ),
+    responses(
+        (status = 200, description = "List of forums", body = Vec<Forum>),
+    ),
+    tag = "forums"
+)]
+pub async fn list_forums(
+    State(state): State<AppState>,
+    Path(category_id): Path<Uuid>,
+    Query(params): Query<ForumListParams>,
+) -> Response {
+    match state.forum_service.list_by_category(category_id, params.include_inactive.unwrap_or(false)).await {
+        Ok(forums) => json_response(StatusCode::OK, forums),
+        Err(e) => axum::response::IntoResponse::into_response((
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(ErrorResponse {
+                error: e.to_string(),
+                code: "FETCH_FAILED".to_string(),
+                details: None,
+            }),
+        )),
+    }
+}
+
+#[utoipa::path(
+    post,
+    path = "/api/categories/{category_id}/forums",
+    request_body = CreateForumRequest,
+    responses(
+        (status = 201, description = "Forum created", body = Forum),
+        (status = 400, description = "Validation error", body = ErrorResponse),
+        (status = 401, description = "Unauthorized", body = ErrorResponse),
+        (status = 403, description = "Forbidden", body = ErrorResponse),
+        (status = 404, description = "Category not found", body = ErrorResponse),
+        (status = 409, description = "Slug exists", body = ErrorResponse)
+    ),
+    security(("bearer_auth" = [])),
+    tag = "forums"
+)]
+pub async fn create_forum(
+    State(state): State<AppState>,
+    AuthUser(user): AuthUser,
+    Path(category_id): Path<Uuid>,
+    Json(req): Json<CreateForumRequest>,
+) -> Response {
+    if let Err(e) = req.validate() {
+        return axum::response::IntoResponse::into_response((
+            StatusCode::BAD_REQUEST,
+            Json(ErrorResponse {
+                error: "Validation failed".to_string(),
+                code: "VALIDATION_ERROR".to_string(),
+                details: Some(serde_json::to_value(e).unwrap()),
+            }),
+        ));
+    }
+
+    match state.forum_service.create(category_id, req, user.id, user.role).await {
+        Ok(forum) => json_response(StatusCode::CREATED, forum),
+        Err(e) => {
+            let msg = e.to_string();
+            let (status, code) = if msg.contains("already exists") || msg.contains("Slug already") {
+                (StatusCode::CONFLICT, "SLUG_EXISTS")
+            } else if msg.contains("not found") {
+                (StatusCode::NOT_FOUND, "NOT_FOUND")
+            } else if msg.contains("Insufficient") {
+                (StatusCode::FORBIDDEN, "FORBIDDEN")
+            } else {
+                (StatusCode::BAD_REQUEST, "CREATE_FAILED")
+            };
+            axum::response::IntoResponse::into_response((
+                status,
+                Json(ErrorResponse {
+                    error: msg,
+                    code: code.to_string(),
+                    details: None,
+                }),
+            ))
+        }
+    }
+}
+
+#[utoipa::path(
+    get,
+    path = "/api/forums/{id}",
+    params(
+        ("id" = Uuid, Path, description = "Forum ID")
+    ),
+    responses(
+        (status = 200, description = "Forum found", body = Forum),
+        (status = 404, description = "Forum not found", body = ErrorResponse)
+    ),
+    tag = "forums"
+)]
+pub async fn get_forum(
+    State(state): State<AppState>,
+    Path(id): Path<Uuid>,
+) -> Response {
+    match state.forum_service.get(id).await {
+        Ok(Some(forum)) => json_response(StatusCode::OK, forum),
+        Ok(None) => axum::response::IntoResponse::into_response((
+            StatusCode::NOT_FOUND,
+            Json(ErrorResponse {
+                error: "Forum not found".to_string(),
+                code: "NOT_FOUND".to_string(),
+                details: None,
+            }),
+        )),
+        Err(e) => axum::response::IntoResponse::into_response((
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(ErrorResponse {
+                error: e.to_string(),
+                code: "FETCH_FAILED".to_string(),
+                details: None,
+            }),
+        )),
+    }
+}
+
+#[utoipa::path(
+    put,
+    path = "/api/forums/{id}",
+    request_body = UpdateForumRequest,
+    responses(
+        (status = 200, description = "Forum updated", body = Forum),
+        (status = 400, description = "Validation error", body = ErrorResponse),
+        (status = 401, description = "Unauthorized", body = ErrorResponse),
+        (status = 403, description = "Forbidden", body = ErrorResponse),
+        (status = 404, description = "Forum not found", body = ErrorResponse)
+    ),
+    security(("bearer_auth" = [])),
+    tag = "forums"
+)]
+pub async fn update_forum(
+    State(state): State<AppState>,
+    AuthUser(user): AuthUser,
+    Path(id): Path<Uuid>,
+    Json(req): Json<UpdateForumRequest>,
+) -> Response {
+    match state.forum_service.update(id, req, user.id, user.role).await {
+        Ok(forum) => json_response(StatusCode::OK, forum),
+        Err(e) => {
+            let msg = e.to_string();
+            let (status, code) = if msg.contains("Insufficient") {
+                (StatusCode::FORBIDDEN, "FORBIDDEN")
+            } else {
+                (StatusCode::NOT_FOUND, "NOT_FOUND")
+            };
+            axum::response::IntoResponse::into_response((
+                status,
+                Json(ErrorResponse {
+                    error: msg,
+                    code: code.to_string(),
+                    details: None,
+                }),
+            ))
+        }
+    }
+}
+
+#[utoipa::path(
+    delete,
+    path = "/api/forums/{id}",
+    params(
+        ("id" = Uuid, Path, description = "Forum ID")
+    ),
+    responses(
+        (status = 204, description = "Forum deleted"),
+        (status = 401, description = "Unauthorized", body = ErrorResponse),
+        (status = 403, description = "Forbidden", body = ErrorResponse),
+        (status = 404, description = "Forum not found", body = ErrorResponse)
+    ),
+    security(("bearer_auth" = [])),
+    tag = "forums"
+)]
+pub async fn delete_forum(
+    State(state): State<AppState>,
+    AuthUser(user): AuthUser,
+    Path(id): Path<Uuid>,
+) -> Response {
+    match state.forum_service.delete(id, user.id, user.role).await {
+        Ok(_) => json_response(StatusCode::NO_CONTENT, ()),
+        Err(e) => {
+            let msg = e.to_string();
+            let (status, code) = if msg.contains("Insufficient") {
+                (StatusCode::FORBIDDEN, "FORBIDDEN")
+            } else {
+                (StatusCode::NOT_FOUND, "NOT_FOUND")
+            };
+            axum::response::IntoResponse::into_response((
+                status,
+                Json(ErrorResponse {
+                    error: msg,
+                    code: code.to_string(),
+                    details: None,
+                }),
+            ))
+        }
+    }
+}
+
 // Thread handlers
 #[utoipa::path(
     get,
@@ -742,6 +950,7 @@ pub async fn list_threads(
         .thread_service
         .list(
             params.category_id,
+            params.forum_id,
             &pagination,
             params.sort.as_deref(),
             params.thread_type,
@@ -1884,8 +2093,14 @@ pub struct CategoryListParams {
 }
 
 #[derive(Debug, Deserialize, ToSchema)]
+pub struct ForumListParams {
+    pub include_inactive: Option<bool>,
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
 pub struct ThreadListParams {
     pub category_id: Option<Uuid>,
+    pub forum_id: Option<Uuid>,
     pub sort: Option<String>,
     // Phase 1: Filter by thread type and prefix
     pub thread_type: Option<ThreadType>,

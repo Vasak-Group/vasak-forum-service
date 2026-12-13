@@ -830,7 +830,26 @@ pub mod repositories {
                         WHERE t2.category_id = c.id
                         ORDER BY t2.last_activity_at DESC
                         LIMIT 1
-                    ) as last_thread
+                    ) as last_thread,
+                    (
+                        SELECT jsonb_agg(jsonb_build_object(
+                            'id', f.id,
+                            'category_id', f.category_id,
+                            'name', f.name,
+                            'slug', f.slug,
+                            'description', f.description,
+                            'icon', f.icon,
+                            'color', f.color,
+                            'sort_order', f.sort_order,
+                            'thread_count', f.thread_count,
+                            'post_count', f.post_count,
+                            'last_post_at', f.last_post_at,
+                            'is_active', f.is_active
+                        ) ORDER BY f.sort_order, f.name)
+                        FROM forums f
+                        WHERE f.category_id = c.id
+                          AND ($1 OR f.is_active = true)
+                    ) as forums
                 FROM categories c
                 LEFT JOIN threads t ON c.id = t.category_id
                 LEFT JOIN posts p ON t.id = p.thread_id
@@ -862,6 +881,7 @@ pub mod repositories {
 
         fn row_to_category_with_stats(row: &sqlx::postgres::PgRow) -> CategoryWithStats {
             let last_thread: Option<serde_json::Value> = row.get("last_thread");
+            let forums: Option<serde_json::Value> = row.get("forums");
             CategoryWithStats {
                 id: row.get("id"),
                 name: row.get("name"),
@@ -874,6 +894,7 @@ pub mod repositories {
                 thread_count: row.get("thread_count"),
                 post_count: row.get("post_count"),
                 last_thread: last_thread.and_then(|v| serde_json::from_value(v).ok()),
+                forums: forums.and_then(|v| serde_json::from_value(v).ok()),
             }
         }
 
@@ -892,6 +913,130 @@ pub mod repositories {
             .fetch_all(&self.pool)
             .await?;
             Ok(rows.iter().map(Self::row_to_category).collect())
+        }
+    }
+
+    pub struct ForumRepository {
+        pool: PgPool,
+    }
+
+    impl ForumRepository {
+        pub fn new(pool: PgPool) -> Self {
+            Self { pool }
+        }
+
+        pub async fn create(&self, forum: &Forum) -> Result<Forum> {
+            let row = sqlx::query(
+                r#"
+                INSERT INTO forums (id, category_id, name, slug, description, icon, color, sort_order, is_active, created_at, updated_at)
+                VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+                RETURNING *
+                "#,
+            )
+            .bind(forum.id)
+            .bind(forum.category_id)
+            .bind(&forum.name)
+            .bind(&forum.slug)
+            .bind(&forum.description)
+            .bind(&forum.icon)
+            .bind(&forum.color)
+            .bind(forum.sort_order)
+            .bind(forum.is_active)
+            .bind(forum.created_at)
+            .bind(forum.updated_at)
+            .fetch_one(&self.pool)
+            .await?;
+            Ok(Self::row_to_forum(&row))
+        }
+
+        pub async fn list_by_category(&self, category_id: Uuid, include_inactive: bool) -> Result<Vec<Forum>> {
+            let query = if include_inactive {
+                "SELECT * FROM forums WHERE category_id = $1 ORDER BY sort_order, name"
+            } else {
+                "SELECT * FROM forums WHERE category_id = $1 AND is_active = true ORDER BY sort_order, name"
+            };
+            let rows = sqlx::query(query)
+                .bind(category_id)
+                .fetch_all(&self.pool)
+                .await?;
+            Ok(rows.iter().map(Self::row_to_forum).collect())
+        }
+
+        pub async fn find_by_id(&self, id: Uuid) -> Result<Option<Forum>> {
+            let row = sqlx::query("SELECT * FROM forums WHERE id = $1")
+                .bind(id)
+                .fetch_optional(&self.pool)
+                .await?;
+            Ok(row.map(|r| Self::row_to_forum(&r)))
+        }
+
+        pub async fn find_by_slug(&self, category_id: Uuid, slug: &str) -> Result<Option<Forum>> {
+            let row = sqlx::query("SELECT * FROM forums WHERE category_id = $1 AND slug = $2")
+                .bind(category_id)
+                .bind(slug)
+                .fetch_optional(&self.pool)
+                .await?;
+            Ok(row.map(|r| Self::row_to_forum(&r)))
+        }
+
+        pub async fn update(
+            &self,
+            id: Uuid,
+            req: &crate::domain::models::UpdateForumRequest,
+        ) -> Result<Forum> {
+            let row = sqlx::query(
+                r#"
+                UPDATE forums 
+                SET name = COALESCE($1, name),
+                    description = COALESCE($2, description),
+                    icon = COALESCE($3, icon),
+                    color = COALESCE($4, color),
+                    sort_order = COALESCE($5, sort_order),
+                    is_active = COALESCE($6, is_active),
+                    updated_at = $7
+                WHERE id = $8
+                RETURNING *
+                "#,
+            )
+            .bind(&req.name)
+            .bind(&req.description)
+            .bind(&req.icon)
+            .bind(&req.color)
+            .bind(req.sort_order)
+            .bind(req.is_active)
+            .bind(Utc::now())
+            .bind(id)
+            .fetch_one(&self.pool)
+            .await?;
+            Ok(Self::row_to_forum(&row))
+        }
+
+        pub async fn delete(&self, id: Uuid) -> Result<()> {
+            sqlx::query("DELETE FROM forums WHERE id = $1")
+                .bind(id)
+                .execute(&self.pool)
+                .await?;
+            Ok(())
+        }
+
+        fn row_to_forum(row: &sqlx::postgres::PgRow) -> Forum {
+            Forum {
+                id: row.get("id"),
+                category_id: row.get("category_id"),
+                name: row.get("name"),
+                slug: row.get("slug"),
+                description: row.get("description"),
+                icon: row.get("icon"),
+                color: row.get("color"),
+                sort_order: row.get("sort_order"),
+                thread_count: row.get("thread_count"),
+                post_count: row.get("post_count"),
+                last_post_at: row.get("last_post_at"),
+                last_post_id: row.get("last_post_id"),
+                is_active: row.get("is_active"),
+                created_at: row.get("created_at"),
+                updated_at: row.get("updated_at"),
+            }
         }
     }
 
@@ -1022,6 +1167,7 @@ pub mod repositories {
         pub thread_count: i64,
         pub post_count: i64,
         pub last_thread: Option<ThreadSummary>,
+        pub forums: Option<Vec<ForumResponse>>,
     }
 
     #[derive(Debug, Serialize, Deserialize)]
@@ -1046,13 +1192,14 @@ pub mod repositories {
         pub async fn create(&self, thread: &Thread) -> Result<Thread> {
             let row = sqlx::query(
                 r#"
-                INSERT INTO threads (id, category_id, author_id, title, slug, content, is_pinned, is_locked, view_count, reply_count, last_activity_at, created_at, updated_at, thread_type, prefix_id, solution_post_id, poll_options, poll_closes_at, poll_public_votes)
-                VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19)
+                INSERT INTO threads (id, category_id, forum_id, author_id, title, slug, content, is_pinned, is_locked, view_count, reply_count, last_activity_at, created_at, updated_at, thread_type, prefix_id, solution_post_id, poll_options, poll_closes_at, poll_public_votes)
+                VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20)
                 RETURNING *
                 "#,
             )
             .bind(thread.id)
             .bind(thread.category_id)
+            .bind(thread.forum_id)
             .bind(thread.author_id)
             .bind(&thread.title)
             .bind(&thread.slug)
@@ -1147,6 +1294,7 @@ pub mod repositories {
         pub async fn list(
             &self,
             category_id: Option<Uuid>,
+            forum_id: Option<Uuid>,
             pagination: &PaginationParams,
             sort: Option<&str>,
             thread_type: Option<ThreadType>,
@@ -1160,6 +1308,9 @@ pub mod repositories {
             let mut where_conditions = Vec::new();
             if let Some(cat_id) = category_id {
                 where_conditions.push(format!("t.category_id = '{}'", cat_id));
+            }
+            if let Some(fid) = forum_id {
+                where_conditions.push(format!("t.forum_id = '{}'", fid));
             }
             if let Some(tt) = thread_type {
                 where_conditions.push(format!("t.thread_type = '{}'", tt.to_str()));
@@ -1686,6 +1837,7 @@ pub mod repositories {
             Thread {
                 id: row.get("id"),
                 category_id: row.get("category_id"),
+                forum_id: row.get("forum_id"),
                 author_id: row.get("author_id"),
                 title: row.get("title"),
                 slug: row.get("slug"),
@@ -2295,10 +2447,10 @@ impl ReactionRepository {
         let mut map = serde_json::Map::new();
         for row in rows {
             use sqlx::Row;
-            let reaction_type: String = row.get("reaction_type");
+            let reaction_type: ReactionType = row.get("reaction_type");
             let count: i64 = row.get("count");
             map.insert(
-                reaction_type,
+                reaction_type.to_string(),
                 serde_json::Value::Number(serde_json::Number::from(count)),
             );
         }
@@ -2393,10 +2545,10 @@ impl ReactionRepository {
         let mut map = serde_json::Map::new();
         for row in rows {
             use sqlx::Row;
-            let reaction_type: String = row.get("reaction_type");
+            let reaction_type: ReactionType = row.get("reaction_type");
             let count: i64 = row.get("count");
             map.insert(
-                reaction_type,
+                reaction_type.to_string(),
                 serde_json::Value::Number(serde_json::Number::from(count)),
             );
         }
@@ -2697,6 +2849,7 @@ impl WatchRepository {
 
 // Re-export all repository types from the repositories module
 pub use self::repositories::CategoryRepository;
+pub use self::repositories::ForumRepository;
 pub use self::repositories::PostRepository;
 pub use self::repositories::ReportRepository;
 pub use self::repositories::ThreadPrefixRepository;

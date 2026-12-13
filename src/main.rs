@@ -9,7 +9,7 @@ mod infrastructure;
 mod presentation;
 
 use application::services::{
-    CategoryService, PostService, ReportService, ThreadService, UserService,
+    CategoryService, ForumService, PostService, ReportService, ThreadService, UserService,
 };
 use config::AppConfig;
 use infrastructure::auth::AuthService;
@@ -62,6 +62,7 @@ async fn main() -> anyhow::Result<()> {
         Some(gamification_engine.clone()),
     ));
     let category_service = Arc::new(CategoryService::new(pool.clone(), cache.clone()));
+    let forum_service = Arc::new(ForumService::new(pool.clone()));
     let thread_service = Arc::new(ThreadService::new(pool.clone(), cache.clone()));
     let post_service = Arc::new(PostService::new(pool.clone(), cache.clone()));
     let report_service = Arc::new(ReportService::new(pool.clone()));
@@ -71,6 +72,7 @@ async fn main() -> anyhow::Result<()> {
         user_service,
         auth_service.clone(),
         category_service,
+        forum_service,
         thread_service,
         post_service,
         report_service,
