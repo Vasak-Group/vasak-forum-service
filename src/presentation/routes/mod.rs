@@ -132,6 +132,7 @@ pub fn create_router(
     user_service: Arc<crate::application::services::UserService>,
     auth_service: Arc<crate::infrastructure::auth::AuthService>,
     category_service: Arc<crate::application::services::CategoryService>,
+    forum_service: Arc<crate::application::services::ForumService>,
     thread_service: Arc<crate::application::services::ThreadService>,
     post_service: Arc<crate::application::services::PostService>,
     report_service: Arc<crate::application::services::ReportService>,
@@ -152,6 +153,15 @@ pub fn create_router(
         .route("/:id", get(get_category))
         .route("/:id", put(update_category))
         .route("/:id", delete(delete_category));
+
+    let forum_routes = Router::new()
+        .route("/:category_id/forums", get(list_forums))
+        .route("/:category_id/forums", post(create_forum));
+
+    let forum_single_routes = Router::new()
+        .route("/forums/:id", get(get_forum))
+        .route("/forums/:id", put(update_forum))
+        .route("/forums/:id", delete(delete_forum));
 
     let thread_routes = Router::new()
         .route("/", get(list_threads))
@@ -214,6 +224,8 @@ pub fn create_router(
     let api_routes = Router::new()
         .nest("/auth", auth_routes)
         .nest("/categories", category_routes)
+        .nest("/categories", forum_routes)
+        .nest("/api", forum_single_routes)
         .nest("/threads", thread_routes)
         .nest("/posts", post_routes)
         .nest("/users", user_routes)
@@ -234,6 +246,7 @@ pub fn create_router(
     let app_state = crate::application::handlers::AppState {
         user_service: user_service.clone(),
         category_service,
+        forum_service,
         thread_service,
         post_service,
         report_service,

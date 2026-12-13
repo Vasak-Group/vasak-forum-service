@@ -131,6 +131,12 @@ impl ReactionType {
     }
 }
 
+impl std::fmt::Display for ReactionType {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}", self.to_str())
+    }
+}
+
 impl std::str::FromStr for ReactionType {
     type Err = String;
 
@@ -161,6 +167,25 @@ pub struct Category {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, FromRow, ToSchema)]
+pub struct Forum {
+    pub id: Uuid,
+    pub category_id: Uuid,
+    pub name: String,
+    pub slug: String,
+    pub description: Option<String>,
+    pub icon: Option<String>,
+    pub color: Option<String>,
+    pub sort_order: i32,
+    pub thread_count: i64,
+    pub post_count: i64,
+    pub last_post_at: Option<DateTime<Utc>>,
+    pub last_post_id: Option<Uuid>,
+    pub is_active: bool,
+    pub created_at: DateTime<Utc>,
+    pub updated_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, FromRow, ToSchema)]
 pub struct ThreadPrefix {
     pub id: Uuid,
     pub category_id: Uuid,
@@ -177,6 +202,7 @@ pub struct ThreadPrefix {
 pub struct Thread {
     pub id: Uuid,
     pub category_id: Uuid,
+    pub forum_id: Option<Uuid>,
     pub author_id: Uuid,
     pub title: String,
     pub slug: String,
@@ -377,8 +403,33 @@ pub struct CreateCategoryRequest {
 }
 
 #[derive(Debug, Deserialize, Validate, ToSchema)]
+pub struct CreateForumRequest {
+    #[validate(length(min = 1, max = 100, message = "Name must be 1-100 characters"))]
+    pub name: String,
+    #[validate(length(min = 1, max = 100, message = "Slug must be 1-100 characters"))]
+    pub slug: String,
+    #[validate(length(max = 500, message = "Description too long"))]
+    pub description: Option<String>,
+    pub icon: Option<String>,
+    pub color: Option<String>,
+    pub sort_order: Option<i32>,
+}
+
+#[derive(Debug, Deserialize, Validate, ToSchema)]
 pub struct UpdateCategoryRequest {
     #[validate(length(min = 1, max = 50))]
+    pub name: Option<String>,
+    #[validate(length(max = 500))]
+    pub description: Option<String>,
+    pub icon: Option<String>,
+    pub color: Option<String>,
+    pub sort_order: Option<i32>,
+    pub is_active: Option<bool>,
+}
+
+#[derive(Debug, Deserialize, Validate, ToSchema)]
+pub struct UpdateForumRequest {
+    #[validate(length(min = 1, max = 100))]
     pub name: Option<String>,
     #[validate(length(max = 500))]
     pub description: Option<String>,
@@ -415,6 +466,7 @@ pub struct CreateThreadRequest {
     #[validate(length(min = 1, max = 50000, message = "Content too long"))]
     pub content: String,
     pub category_id: Uuid,
+    pub forum_id: Option<Uuid>,
     // Phase 1: Optional thread type and prefix
     pub thread_type: Option<ThreadType>,
     pub prefix_id: Option<Uuid>,
@@ -994,6 +1046,23 @@ pub struct CategoryResponse {
     pub thread_count: i64,
     pub post_count: i64,
     pub last_thread: Option<ThreadSummary>,
+    pub forums: Option<Vec<ForumResponse>>,
+}
+
+#[derive(Debug, Serialize, Deserialize, ToSchema)]
+pub struct ForumResponse {
+    pub id: Uuid,
+    pub category_id: Uuid,
+    pub name: String,
+    pub slug: String,
+    pub description: Option<String>,
+    pub icon: Option<String>,
+    pub color: Option<String>,
+    pub sort_order: i32,
+    pub thread_count: i64,
+    pub post_count: i64,
+    pub last_post_at: Option<DateTime<Utc>>,
+    pub is_active: bool,
 }
 
 #[derive(Debug, Serialize, ToSchema)]

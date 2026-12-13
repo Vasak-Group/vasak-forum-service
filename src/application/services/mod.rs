@@ -2,7 +2,7 @@ use crate::domain::models::*;
 use crate::infrastructure::auth::AuthService;
 use crate::infrastructure::cache::MemoryCache;
 use crate::infrastructure::database::repositories::{
-    CategoryRepository, PostRepository, ReportRepository, ThreadPrefixRepository, ThreadRepository,
+    CategoryRepository, ForumRepository, PostRepository, ReportRepository, ThreadPrefixRepository, ThreadRepository,
     UserRepository,
 };
 use crate::infrastructure::database::{
@@ -474,6 +474,92 @@ impl CategoryService {
     }
 }
 
+pub struct ForumService {
+    forum_repo: ForumRepository,
+    category_repo: CategoryRepository,
+}
+
+impl ForumService {
+    pub fn new(pool: PgPool) -> Self {
+        Self {
+            forum_repo: ForumRepository::new(pool.clone()),
+            category_repo: CategoryRepository::new(pool),
+        }
+    }
+
+    pub async fn create(
+        &self,
+        category_id: Uuid,
+        req: CreateForumRequest,
+        actor_id: Uuid,
+        actor_role: UserRole,
+    ) -> Result<Forum> {
+        if !matches!(actor_role, UserRole::Admin | UserRole::Moderator) {
+            return Err(anyhow!("Insufficient permissions"));
+        }
+
+        let category = self.category_repo.find_by_id(category_id).await?
+            .ok_or_else(|| anyhow!("Category not found"))?;
+
+        if self.forum_repo.find_by_slug(category_id, &req.slug).await?.is_some() {
+            return Err(anyhow!("Slug already exists in this category"));
+        }
+
+        let now = Utc::now();
+        let forum = Forum {
+            id: Uuid::new_v4(),
+            category_id,
+            name: req.name,
+            slug: req.slug,
+            description: req.description,
+            icon: req.icon,
+            color: req.color,
+            sort_order: req.sort_order.unwrap_or(0),
+            thread_count: 0,
+            post_count: 0,
+            last_post_at: None,
+            last_post_id: None,
+            is_active: true,
+            created_at: now,
+            updated_at: now,
+        };
+
+        self.forum_repo.create(&forum).await
+    }
+
+    pub async fn list_by_category(&self, category_id: Uuid, include_inactive: bool) -> Result<Vec<Forum>> {
+        self.forum_repo.list_by_category(category_id, include_inactive).await
+    }
+
+    pub async fn get(&self, id: Uuid) -> Result<Option<Forum>> {
+        self.forum_repo.find_by_id(id).await
+    }
+
+    pub async fn get_by_slug(&self, category_id: Uuid, slug: &str) -> Result<Option<Forum>> {
+        self.forum_repo.find_by_slug(category_id, slug).await
+    }
+
+    pub async fn update(
+        &self,
+        id: Uuid,
+        req: UpdateForumRequest,
+        actor_id: Uuid,
+        actor_role: UserRole,
+    ) -> Result<Forum> {
+        if !matches!(actor_role, UserRole::Admin | UserRole::Moderator) {
+            return Err(anyhow!("Insufficient permissions"));
+        }
+        self.forum_repo.update(id, &req).await
+    }
+
+    pub async fn delete(&self, id: Uuid, actor_id: Uuid, actor_role: UserRole) -> Result<()> {
+        if !matches!(actor_role, UserRole::Admin) {
+            return Err(anyhow!("Insufficient permissions"));
+        }
+        self.forum_repo.delete(id).await
+    }
+}
+
 pub struct ThreadPrefixService {
     prefix_repo: ThreadPrefixRepository,
 }
@@ -574,6 +660,7 @@ impl ThreadService {
         let thread = Thread {
             id: Uuid::new_v4(),
             category_id: req.category_id,
+            forum_id: req.forum_id,
             author_id,
             title: req.title,
             slug,
@@ -629,13 +716,14 @@ impl ThreadService {
     pub async fn list(
         &self,
         category_id: Option<Uuid>,
+        forum_id: Option<Uuid>,
         pagination: &PaginationParams,
         sort: Option<&str>,
         thread_type: Option<ThreadType>,
         prefix_id: Option<Uuid>,
     ) -> Result<PaginatedResponse<ThreadWithDetails>> {
         self.thread_repo
-            .list(category_id, pagination, sort, thread_type, prefix_id)
+            .list(category_id, forum_id, pagination, sort, thread_type, prefix_id)
             .await
     }
 
