@@ -11,10 +11,13 @@ use crate::infrastructure::database::{
     NotificationRepository, ReactionRepository, WatchRepository,
 };
 use axum::{
+    body::Body,
+    http::{header, Response, StatusCode},
     routing::{delete, get, post, put},
     Router,
 };
 use std::sync::Arc;
+use tower_http::services::ServeDir;
 use utoipa::OpenApi;
 use utoipa_swagger_ui::SwaggerUi;
 
@@ -255,11 +258,62 @@ pub fn create_router(
         watch_service,
     };
 
+    let spa_dir = std::env::var("SPA_DIR").unwrap_or_else(|_| "../vasak-forum-web/dist".to_string());
+    
+    let spa_assets = ServeDir::new(&spa_dir)
+        .append_index_html_on_directories(true);
+    
     Router::new()
         .nest("/api", api_routes)
         .merge(SwaggerUi::new("/swagger-ui").url("/api-docs/openapi.json", ApiDoc::openapi()))
+        // Serve static assets (JS, CSS, images, favicon, etc.)
+        .nest_service("/assets", ServeDir::new(format!("{}/assets", spa_dir)))
+        .route_service("/favicon.svg", ServeDir::new(&spa_dir).fallback(get(serve_favicon)))
+        // All other routes serve the SPA index.html
+        .fallback(get(spa_fallback))
         // Los extractores AuthUser y OptionalAuthUser leen los servicios de las extensiones.
         .layer(axum::Extension(auth_service))
         .layer(axum::Extension(user_service))
+        .layer(axum::Extension(spa_dir))
         .with_state(app_state)
+}
+
+// Serve favicon.ico and favicon.svg
+async fn serve_favicon() -> Response<Body> {
+    const FAVICON_SVG: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
+  <defs>
+    <linearGradient id="grad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" style="stop-color:#6366F1;stop-opacity:1" />
+      <stop offset="100%" style="stop-color:#8B5CF6;stop-opacity:1" />
+    </linearGradient>
+  </defs>
+  <rect width="32" height="32" rx="6" fill="url(#grad)"/>
+  <path d="M16 4C10.477 4 4 9.477 4 16s5.477 12 12 12 12-5.477 12-12S23.523 4 16 4zm0 22c-5.523 0-10-4.477-10-10S6.477 6 16 6s10 4.477 10 10-4.477 10-10 10zm-1-11h2v6h-2zm0 8h2v2h-2z" fill="white"/>
+</svg>"#;
+    Response::builder()
+        .status(StatusCode::OK)
+        .header(header::CONTENT_TYPE, "image/svg+xml")
+        .body(Body::from(FAVICON_SVG))
+        .unwrap()
+}
+
+// Fallback handler for SPA routing - serves index.html for all non-API routes
+async fn spa_fallback(spa_dir: axum::extract::Extension<String>) -> Response<Body> {
+    let index_path = std::path::Path::new(&*spa_dir).join("index.html");
+    
+    match tokio::fs::read(&index_path).await {
+        Ok(content) => {
+            Response::builder()
+                .status(StatusCode::OK)
+                .header(header::CONTENT_TYPE, "text/html; charset=utf-8")
+                .body(Body::from(content))
+                .unwrap()
+        }
+        Err(_) => {
+            Response::builder()
+                .status(StatusCode::NOT_FOUND)
+                .body(Body::from("SPA index.html not found"))
+                .unwrap()
+        }
+    }
 }
