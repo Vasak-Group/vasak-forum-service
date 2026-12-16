@@ -139,7 +139,12 @@ reqwest = { version = "0.12", features = ["json", "cookies", "rustls-tls"] }
 wiremock = "0.6"
 testcontainers = { version = "0.18", features = [] }
 sqlx = { workspace = true, features = ["runtime-tokio-rustls", "postgres", "uuid", "chrono", "json", "macros", "migrate"] }
+mockall = "0.15.0"
 
 [[bin]]
 name = "vasak-forum-service"
 path = "src/main.rs"
+
+[lib]
+name = "vasak_forum_service"
+path = "src/lib.rs"

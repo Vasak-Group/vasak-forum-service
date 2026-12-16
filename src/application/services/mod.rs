@@ -1682,3 +1682,7 @@ mod tests {
         }
     }
 }
+
+pub mod resource_service;
+pub use resource_service::ResourceService;
+pub use resource_service::ResourceCategoryService;

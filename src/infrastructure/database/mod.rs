@@ -40,6 +40,9 @@ pub mod repositories {
         ModerationAction, ModerationLogWithContext, UserNoteWithContext, ModerationStats,
     };
 
+    // Include resource repositories
+    include!("repositories/resource_repository.rs");
+
     pub struct UserRepository {
         pool: PgPool,
     }

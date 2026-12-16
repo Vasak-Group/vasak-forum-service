@@ -1211,6 +1211,220 @@ pub struct SearchSuggestionsParams {
     pub limit: Option<u32>,
 }
 
+// Resource types (XenForo-style Resource Manager)
+#[derive(Debug, Clone, Serialize, Deserialize, FromRow, ToSchema)]
+pub struct ResourceCategory {
+    pub id: Uuid,
+    pub category_id: Uuid,
+    pub name: String,
+    pub slug: String,
+    pub description: Option<String>,
+    pub icon: Option<String>,
+    pub color: Option<String>,
+    pub sort_order: i32,
+    pub resource_count: i64,
+    pub is_active: bool,
+    pub created_at: DateTime<Utc>,
+    pub updated_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Serialize, Deserialize, FromRow, ToSchema)]
+pub struct ResourceCategoryWithStats {
+    pub id: Uuid,
+    pub category_id: Uuid,
+    pub name: String,
+    pub slug: String,
+    pub description: Option<String>,
+    pub icon: Option<String>,
+    pub color: Option<String>,
+    pub sort_order: i32,
+    pub resource_count: i64,
+    pub is_active: bool,
+    pub created_at: DateTime<Utc>,
+    pub updated_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, FromRow, ToSchema)]
+pub struct Resource {
+    pub id: Uuid,
+    pub category_id: Uuid,
+    pub author_id: Uuid,
+    pub title: String,
+    pub slug: String,
+    pub description: String,
+    pub external_url: String,
+    pub version: Option<String>,
+    pub version_string: Option<String>,
+    pub download_count: i64,
+    pub view_count: i64,
+    pub rating: f64,
+    pub review_count: i64,
+    pub is_featured: bool,
+    pub is_active: bool,
+    pub category_color: Option<String>,
+    pub created_at: DateTime<Utc>,
+    pub updated_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, FromRow, ToSchema)]
+pub struct ResourceWithDetails {
+    #[sqlx(flatten)]
+    #[serde(flatten)]
+    pub resource: Resource,
+    pub category_name: String,
+    pub category_slug: String,
+    pub author_username: String,
+    pub author_display_name: Option<String>,
+    pub author_avatar_url: Option<String>,
+    pub author_role: UserRole,
+    pub last_activity_at: Option<DateTime<Utc>>,
+    pub tags: Vec<ResourceTag>,
+    pub versions: Vec<ResourceVersion>,
+    pub reviews: Vec<ResourceReview>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, FromRow, ToSchema)]
+pub struct ResourceVersion {
+    pub id: Uuid,
+    pub resource_id: Uuid,
+    pub version_string: String,
+    pub changelog: Option<String>,
+    pub file_url: Option<String>,
+    pub file_size: Option<i64>,
+    pub is_default: bool,
+    pub created_at: DateTime<Utc>,
+    pub updated_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, FromRow, ToSchema)]
+pub struct ResourceReview {
+    pub id: Uuid,
+    pub resource_id: Uuid,
+    pub author_id: Uuid,
+    pub rating: i32,
+    pub title: String,
+    pub content: String,
+    pub is_approved: bool,
+    pub created_at: DateTime<Utc>,
+    pub updated_at: DateTime<Utc>,
+    pub author_username: String,
+    pub author_avatar_url: Option<String>,
+    pub author_display_name: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, FromRow, ToSchema)]
+pub struct ResourceTag {
+    pub id: Uuid,
+    pub resource_id: Uuid,
+    pub name: String,
+    pub slug: String,
+}
+
+#[derive(Debug, Deserialize, Validate, ToSchema)]
+pub struct ResourceTagRequest {
+    #[validate(length(min = 1, max = 50))]
+    pub name: String,
+}
+
+#[derive(Debug, Deserialize, Validate, ToSchema)]
+pub struct ResourceVersionRequest {
+    #[validate(length(min = 1, max = 50))]
+    pub version_string: String,
+    #[validate(length(max = 2000))]
+    pub changelog: Option<String>,
+    pub file_url: Option<String>,
+    pub file_size: Option<i64>,
+    pub is_default: Option<bool>,
+}
+
+#[derive(Debug, Deserialize, Validate, ToSchema)]
+pub struct ResourceReviewRequest {
+    #[validate(range(min = 1, max = 5))]
+    pub rating: i32,
+    #[validate(length(min = 1, max = 100))]
+    pub title: String,
+    #[validate(length(min = 1, max = 2000))]
+    pub content: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Validate, ToSchema)]
+pub struct CreateResourceCategoryRequest {
+    #[validate(length(min = 1, max = 100))]
+    pub name: String,
+    #[validate(length(min = 1, max = 100))]
+    pub slug: String,
+    #[validate(length(max = 500))]
+    pub description: Option<String>,
+    pub icon: Option<String>,
+    pub color: Option<String>,
+    pub sort_order: Option<i32>,
+    pub category_id: Uuid,
+}
+
+#[derive(Debug, Deserialize, Validate, ToSchema)]
+pub struct UpdateResourceCategoryRequest {
+    #[validate(length(min = 1, max = 100))]
+    pub name: Option<String>,
+    #[validate(length(max = 500))]
+    pub description: Option<String>,
+    pub icon: Option<String>,
+    pub color: Option<String>,
+    pub sort_order: Option<i32>,
+    pub is_active: Option<bool>,
+}
+
+#[derive(Debug, Serialize, Deserialize, Validate, ToSchema)]
+pub struct CreateResourceRequest {
+    #[validate(length(min = 1, max = 200))]
+    pub title: String,
+    #[validate(length(min = 1, max = 250))]
+    pub slug: String,
+    #[validate(length(min = 1, max = 5000))]
+    pub description: String,
+    #[validate(length(min = 1, max = 500))]
+    pub external_url: String,
+    pub category_id: Uuid,
+    pub forum_id: Option<Uuid>,
+    pub thread_type: Option<ThreadType>,
+    pub prefix_id: Option<Uuid>,
+    pub poll_options: Option<Vec<String>>,
+    pub poll_closes_at: Option<DateTime<Utc>>,
+    pub poll_public_votes: Option<bool>,
+    pub tags: Option<Vec<String>>,
+    pub version: Option<String>,
+}
+
+#[derive(Debug, Deserialize, Validate, ToSchema)]
+pub struct UpdateResourceRequest {
+    #[validate(length(min = 1, max = 200))]
+    pub title: Option<String>,
+    #[validate(length(min = 1, max = 5000))]
+    pub description: Option<String>,
+    pub external_url: Option<String>,
+    pub version: Option<String>,
+    pub prefix_id: Option<Uuid>,
+    pub is_pinned: Option<bool>,
+    pub is_locked: Option<bool>,
+    pub is_featured: Option<bool>,
+    pub is_active: Option<bool>,
+    pub tags: Option<Vec<String>>,
+}
+
+#[derive(Debug, Default, Deserialize, Validate, ToSchema)]
+pub struct ResourceListParams {
+    pub category_id: Option<Uuid>,
+    pub forum_id: Option<Uuid>,
+    pub page: Option<u32>,
+    pub per_page: Option<u32>,
+    pub sort: Option<String>,
+    pub search: Option<String>,
+}
+
+#[derive(Debug, Default, Deserialize, ToSchema)]
+pub struct ResourceCategoryListParams {
+    pub include_inactive: Option<bool>,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1234,6 +1448,7 @@ mod tests {
             thread: Thread {
                 id: Uuid::new_v4(),
                 category_id: Uuid::new_v4(),
+                forum_id: None,
                 author_id: Uuid::new_v4(),
                 title: "Hola".to_string(),
                 slug: "hola".to_string(),

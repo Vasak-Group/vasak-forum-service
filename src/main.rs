@@ -9,7 +9,7 @@ mod infrastructure;
 mod presentation;
 
 use application::services::{
-    CategoryService, ForumService, PostService, ReportService, ThreadService, UserService,
+    CategoryService, ForumService, PostService, ReportService, ResourceService, ThreadService, UserService,
 };
 use config::AppConfig;
 use infrastructure::auth::AuthService;
@@ -63,6 +63,7 @@ async fn main() -> anyhow::Result<()> {
     ));
     let category_service = Arc::new(CategoryService::new(pool.clone(), cache.clone()));
     let forum_service = Arc::new(ForumService::new(pool.clone()));
+    let resource_service = Arc::new(ResourceService::new(pool.clone()));
     let thread_service = Arc::new(ThreadService::new(pool.clone(), cache.clone()));
     let post_service = Arc::new(PostService::new(pool.clone(), cache.clone()));
     let report_service = Arc::new(ReportService::new(pool.clone()));
@@ -73,6 +74,7 @@ async fn main() -> anyhow::Result<()> {
         auth_service.clone(),
         category_service,
         forum_service,
+        resource_service,
         thread_service,
         post_service,
         report_service,

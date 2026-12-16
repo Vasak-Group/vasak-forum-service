@@ -1,7 +1,10 @@
+pub mod resource_handlers;
+
 use crate::application::services::{
     CategoryService, ForumService, NotificationService, PostService, ReactionService, ReportService,
-    ThreadService, UserService, WatchService,
+    ResourceService, ThreadService, UserService, WatchService,
 };
+pub use crate::application::handlers::resource_handlers::*;
 use crate::domain::models::{
     SearchThreadsParams, BanUserRequest, UnbanUserRequest, CreateUserNoteRequest, UpdateUserNoteRequest,
     ModerationLogListParams, ModerationAction, ModerationLogWithContext, UserNoteWithContext,
@@ -35,6 +38,7 @@ pub struct AppState {
     pub user_service: Arc<UserService>,
     pub category_service: Arc<CategoryService>,
     pub forum_service: Arc<ForumService>,
+    pub resource_service: Arc<ResourceService>,
     pub thread_service: Arc<ThreadService>,
     pub post_service: Arc<PostService>,
     pub report_service: Arc<ReportService>,
@@ -43,7 +47,7 @@ pub struct AppState {
     pub watch_service: Arc<WatchService>,
 }
 
-fn json_response<T: Serialize>(status: StatusCode, value: T) -> Response {
+pub fn json_response<T: Serialize>(status: StatusCode, value: T) -> Response {
     let body = serde_json::to_vec(&value).unwrap();
     Response::builder()
         .status(status)
@@ -52,14 +56,14 @@ fn json_response<T: Serialize>(status: StatusCode, value: T) -> Response {
         .unwrap()
 }
 
-fn status_response(status: StatusCode) -> Response {
+pub fn status_response(status: StatusCode) -> Response {
     Response::builder()
         .status(status)
         .body(Body::empty())
         .unwrap()
 }
 
-fn server_error(error: anyhow::Error) -> Response {
+pub fn server_error(error: anyhow::Error) -> Response {
     tracing::error!(%error, "Error interno");
     error_response(
         StatusCode::INTERNAL_SERVER_ERROR,
@@ -68,7 +72,11 @@ fn server_error(error: anyhow::Error) -> Response {
     )
 }
 
-fn error_response(status: StatusCode, message: impl Into<String>, code: &str) -> Response {
+pub fn not_found_response(message: &str) -> Response {
+    error_response(StatusCode::NOT_FOUND, message, "NOT_FOUND")
+}
+
+pub fn error_response(status: StatusCode, message: impl Into<String>, code: &str) -> Response {
     axum::response::IntoResponse::into_response((
         status,
         Json(ErrorResponse {

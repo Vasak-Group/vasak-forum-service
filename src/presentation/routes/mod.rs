@@ -4,9 +4,14 @@ use crate::application::handlers::{
     unwatch_user, watch_thread, watch_user,
     ban_user, unban_user, list_moderation_logs, get_moderation_stats,
     create_user_note, get_user_notes, update_user_note, delete_user_note,
+    list_resource_categories, create_resource_category, get_resource_category, update_resource_category, delete_resource_category,
+    list_resources, create_resource, get_resource, update_resource, delete_resource,
+    list_resource_versions, create_resource_version, update_resource_version, delete_resource_version,
+    add_resource_tag, remove_resource_tag,
+    add_resource_review, update_resource_review, delete_resource_review,
     *,
 };
-use crate::application::services::{NotificationService, ReactionService, WatchService};
+use crate::application::services::{NotificationService, ReactionService, WatchService, ResourceService};
 use crate::infrastructure::database::{
     NotificationRepository, ReactionRepository, WatchRepository,
 };
@@ -136,6 +141,7 @@ pub fn create_router(
     auth_service: Arc<crate::infrastructure::auth::AuthService>,
     category_service: Arc<crate::application::services::CategoryService>,
     forum_service: Arc<crate::application::services::ForumService>,
+    resource_service: Arc<crate::application::services::ResourceService>,
     thread_service: Arc<crate::application::services::ThreadService>,
     post_service: Arc<crate::application::services::PostService>,
     report_service: Arc<crate::application::services::ReportService>,
@@ -224,10 +230,34 @@ pub fn create_router(
         .route("/user-notes/:note_id", put(update_user_note))
         .route("/user-notes/:note_id", delete(delete_user_note));
 
+    let resource_routes = Router::new()
+        .route("/categories", get(list_resource_categories))
+        .route("/categories", post(create_resource_category))
+        .route("/categories/:id", get(get_resource_category))
+        .route("/categories/:id", put(update_resource_category))
+        .route("/categories/:id", delete(delete_resource_category))
+        .route("/", get(list_resources))
+        .route("/", post(create_resource))
+        .route("/:id", get(get_resource))
+        .route("/:id", put(update_resource))
+        .route("/:id", delete(delete_resource))
+        .route("/:resource_id/versions", get(list_resource_versions))
+        .route("/:resource_id/versions", post(create_resource_version))
+        .route("/:resource_id/versions/:version_id", put(update_resource_version))
+        .route("/:resource_id/versions/:version_id", delete(delete_resource_version))
+        .route("/:resource_id/tags", post(add_resource_tag))
+        .route("/:resource_id/tags/:tag_id", delete(remove_resource_tag))
+        .route("/:resource_id/reviews", post(add_resource_review))
+        .route("/:resource_id/reviews/:review_id", put(update_resource_review))
+        .route("/:resource_id/reviews/:review_id", delete(delete_resource_review))
+        .route("/:resource_id/tags", post(add_resource_tag))
+        .route("/:resource_id/tags/:tag_id", delete(remove_resource_tag));
+
     let api_routes = Router::new()
         .nest("/auth", auth_routes)
         .nest("/categories", category_routes)
         .nest("/categories", forum_routes)
+        .nest("/categories", resource_routes)
         .nest("/api", forum_single_routes)
         .nest("/threads", thread_routes)
         .nest("/posts", post_routes)
@@ -250,6 +280,7 @@ pub fn create_router(
         user_service: user_service.clone(),
         category_service,
         forum_service,
+        resource_service,
         thread_service,
         post_service,
         report_service,
