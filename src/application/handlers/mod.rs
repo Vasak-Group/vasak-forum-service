@@ -1213,11 +1213,10 @@ pub async fn list_posts(
     State(state): State<AppState>,
     Path(thread_id): Path<Uuid>,
     Query(pagination): Query<PaginationParams>,
-    AuthUser(user): AuthUser,
 ) -> Response {
     match state
         .post_service
-        .list(thread_id, &pagination, Some(user.id))
+        .list(thread_id, &pagination, None)
         .await
     {
         Ok(response) => json_response(StatusCode::OK, response),
