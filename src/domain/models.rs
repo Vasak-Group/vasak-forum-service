@@ -29,6 +29,7 @@ pub struct User {
     pub total_xp: i64,
     pub current_level: i32,
     pub streak_days: i32,
+    pub streak_frozen: Option<bool>,
     pub last_activity_at: Option<DateTime<Utc>>,
 }
 
