@@ -33,10 +33,34 @@ impl ResourceCategoryRepository {
     }
 
     pub async fn find_by_id(&self, id: Uuid) -> Result<Option<ResourceCategory>> {
-        let row = sqlx::query("SELECT * FROM resource_categories WHERE id = $1")
-            .bind(id)
-            .fetch_optional(&self.pool)
-            .await?;
+        let row = sqlx::query(
+            r#"
+            SELECT
+                rc.id,
+                rc.category_id,
+                rc.name,
+                rc.slug,
+                rc.description,
+                rc.icon,
+                rc.color,
+                rc.sort_order,
+                COALESCE(r.cnt, 0)::bigint AS resource_count,
+                rc.is_active,
+                rc.created_at,
+                rc.updated_at
+            FROM resource_categories rc
+            LEFT JOIN (
+                SELECT category_id, COUNT(*)::bigint AS cnt
+                FROM resources
+                WHERE is_active = true
+                GROUP BY category_id
+            ) r ON rc.id = r.category_id
+            WHERE rc.id = $1
+            "#,
+        )
+        .bind(id)
+        .fetch_optional(&self.pool)
+        .await?;
 
         Ok(row.map(|r| Self::row_to_category(&r)))
     }
@@ -53,60 +77,108 @@ impl ResourceCategoryRepository {
         Ok(row.map(|r| Self::row_to_category(&r)))
     }
 
+    pub async fn list_all(&self, include_inactive: bool) -> Result<Vec<ResourceCategory>> {
+        let rows = sqlx::query(
+            r#"
+            SELECT
+                rc.id,
+                rc.category_id,
+                rc.name,
+                rc.slug,
+                rc.description,
+                rc.icon,
+                rc.color,
+                rc.sort_order,
+                COALESCE(r.cnt, 0)::bigint AS resource_count,
+                rc.is_active,
+                rc.created_at,
+                rc.updated_at
+            FROM resource_categories rc
+            LEFT JOIN (
+                SELECT category_id, COUNT(*)::bigint AS cnt
+                FROM resources
+                WHERE is_active = true
+                GROUP BY category_id
+            ) r ON rc.id = r.category_id
+            WHERE ($1 OR rc.is_active = true)
+            ORDER BY rc.sort_order, rc.name
+            "#,
+        )
+        .bind(include_inactive)
+        .fetch_all(&self.pool)
+        .await?;
+
+        Ok(rows.iter().map(Self::row_to_category).collect())
+    }
+
     pub async fn list_by_category(&self, category_id: Uuid, include_inactive: bool) -> Result<Vec<ResourceCategory>> {
-        let query = if include_inactive {
-            "SELECT * FROM resource_categories WHERE category_id = $1 ORDER BY sort_order, name"
-        } else {
-            "SELECT * FROM resource_categories WHERE category_id = $1 AND is_active = true ORDER BY sort_order, name"
-        };
+        let rows = sqlx::query(
+            r#"
+            SELECT
+                rc.id,
+                rc.category_id,
+                rc.name,
+                rc.slug,
+                rc.description,
+                rc.icon,
+                rc.color,
+                rc.sort_order,
+                COALESCE(r.cnt, 0)::bigint AS resource_count,
+                rc.is_active,
+                rc.created_at,
+                rc.updated_at
+            FROM resource_categories rc
+            LEFT JOIN (
+                SELECT category_id, COUNT(*)::bigint AS cnt
+                FROM resources
+                WHERE is_active = true
+                GROUP BY category_id
+            ) r ON rc.id = r.category_id
+            WHERE rc.category_id = $1 AND ($2 OR rc.is_active = true)
+            ORDER BY rc.sort_order, rc.name
+            "#,
+        )
+        .bind(category_id)
+        .bind(include_inactive)
+        .fetch_all(&self.pool)
+        .await?;
 
-        let rows = sqlx::query(query)
-            .bind(category_id)
-            .fetch_all(&self.pool)
-            .await?;
-
-        Ok(rows.iter().map(|r| Self::row_to_category(r)).collect())
+        Ok(rows.iter().map(Self::row_to_category).collect())
     }
 
     pub async fn list_by_category_with_stats(&self, category_id: Uuid, include_inactive: bool) -> Result<Vec<crate::domain::models::ResourceCategoryWithStats>> {
-        let query = if include_inactive {
+        let rows = sqlx::query(
             r#"
-            SELECT 
-                rc.*,
-                COALESCE(r.resource_count, 0) as resource_count
+            SELECT
+                rc.id,
+                rc.category_id,
+                rc.name,
+                rc.slug,
+                rc.description,
+                rc.icon,
+                rc.color,
+                rc.sort_order,
+                COALESCE(r.resource_count, 0)::bigint AS resource_count,
+                rc.is_active,
+                rc.created_at,
+                rc.updated_at
             FROM resource_categories rc
             LEFT JOIN (
-                SELECT category_id, COUNT(*) as resource_count
+                SELECT category_id, COUNT(*)::bigint AS resource_count
                 FROM resources
                 WHERE is_active = true
                 GROUP BY category_id
             ) r ON rc.id = r.category_id
-            WHERE rc.category_id = $1
+            WHERE rc.category_id = $1 AND ($2 OR rc.is_active = true)
             ORDER BY rc.sort_order, rc.name
-            "#
-        } else {
-            r#"
-            SELECT 
-                rc.*,
-                COALESCE(r.resource_count, 0) as resource_count
-            FROM resource_categories rc
-            LEFT JOIN (
-                SELECT category_id, COUNT(*) as resource_count
-                FROM resources
-                WHERE is_active = true
-                GROUP BY category_id
-            ) r ON rc.id = r.category_id
-            WHERE rc.category_id = $1 AND rc.is_active = true
-            ORDER BY rc.sort_order, rc.name
-            "#
-        };
+            "#,
+        )
+        .bind(category_id)
+        .bind(include_inactive)
+        .fetch_all(&self.pool)
+        .await?;
 
-        let rows = sqlx::query(query)
-            .bind(category_id)
-            .fetch_all(&self.pool)
-            .await?;
-
-        Ok(rows.iter().map(|r| Self::row_to_category_with_stats(r)).collect())
+        Ok(rows.iter().map(Self::row_to_category_with_stats).collect())
     }
 
     pub async fn update(
@@ -116,7 +188,7 @@ impl ResourceCategoryRepository {
     ) -> Result<ResourceCategory> {
         let row = sqlx::query(
             r#"
-            UPDATE resource_categories 
+            UPDATE resource_categories
             SET name = COALESCE($1, name),
                 description = COALESCE($2, description),
                 icon = COALESCE($3, icon),
@@ -197,9 +269,25 @@ impl ResourceRepository {
     pub async fn create(&self, resource: &Resource) -> Result<Resource> {
         let row = sqlx::query(
             r#"
-            INSERT INTO resources (id, category_id, author_id, title, slug, description, external_url, version, version_string, download_count, view_count, rating, review_count, is_featured, is_active, created_at, updated_at)
-            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)
-            RETURNING *
+            INSERT INTO resources (
+                id, category_id, author_id, title, slug, description,
+                external_url, version_string, download_count, view_count,
+                rating, review_count, is_featured, is_active, created_at, updated_at
+            )
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, ($11::double precision)::numeric(3,2), $12, $13, $14, $15, $16)
+            RETURNING
+                id, category_id, author_id, title, slug, description,
+                external_url,
+                version_string AS version,
+                version_string,
+                download_count,
+                view_count,
+                rating::double precision AS rating,
+                review_count,
+                is_featured,
+                is_active,
+                created_at,
+                updated_at
             "#,
         )
         .bind(resource.id)
@@ -209,8 +297,7 @@ impl ResourceRepository {
         .bind(&resource.slug)
         .bind(&resource.description)
         .bind(&resource.external_url)
-        .bind(&resource.version)
-        .bind(&resource.version_string)
+        .bind(resource.version_string.as_deref().or(resource.version.as_deref()))
         .bind(resource.download_count)
         .bind(resource.view_count)
         .bind(resource.rating)
@@ -228,17 +315,34 @@ impl ResourceRepository {
     pub async fn find_by_id(&self, id: Uuid) -> Result<Option<ResourceWithDetails>> {
         let row = sqlx::query(
             r#"
-            SELECT 
-                r.*,
-                c.name as category_name,
-                c.slug as category_slug,
-                u.username as author_username,
-                u.display_name as author_display_name,
-                u.avatar_url as author_avatar_url,
-                u.role as author_role
+            SELECT
+                r.id,
+                r.category_id,
+                r.author_id,
+                r.title,
+                r.slug,
+                r.description,
+                r.external_url,
+                r.version_string AS version,
+                r.version_string,
+                r.download_count,
+                r.view_count,
+                r.rating::double precision AS rating,
+                r.review_count,
+                r.is_featured,
+                r.is_active,
+                rc.color AS category_color,
+                r.created_at,
+                r.updated_at,
+                rc.name AS category_name,
+                rc.slug AS category_slug,
+                u.username AS author_username,
+                u.display_name AS author_display_name,
+                u.avatar_url AS author_avatar_url,
+                u.role AS author_role,
+                r.updated_at AS last_activity_at
             FROM resources r
             JOIN resource_categories rc ON r.category_id = rc.id
-            JOIN categories c ON rc.category_id = c.id
             JOIN users u ON r.author_id = u.id
             WHERE r.id = $1
             "#,
@@ -247,25 +351,50 @@ impl ResourceRepository {
         .fetch_optional(&self.pool)
         .await?;
 
-        Ok(row.map(|r| Self::row_to_resource_with_details(&r)))
+        match row {
+            Some(r) => {
+                let mut details = Self::row_to_resource_with_details(&r);
+                self.hydrate_details(&mut details).await?;
+                Ok(Some(details))
+            }
+            None => Ok(None),
+        }
     }
 
     pub async fn find_by_slug(&self, category_slug: &str, resource_slug: &str) -> Result<Option<ResourceWithDetails>> {
         let row = sqlx::query(
             r#"
-            SELECT 
-                r.*,
-                c.name as category_name,
-                c.slug as category_slug,
-                u.username as author_username,
-                u.display_name as author_display_name,
-                u.avatar_url as author_avatar_url,
-                u.role as author_role
+            SELECT
+                r.id,
+                r.category_id,
+                r.author_id,
+                r.title,
+                r.slug,
+                r.description,
+                r.external_url,
+                r.version_string AS version,
+                r.version_string,
+                r.download_count,
+                r.view_count,
+                r.rating::double precision AS rating,
+                r.review_count,
+                r.is_featured,
+                r.is_active,
+                rc.color AS category_color,
+                r.created_at,
+                r.updated_at,
+                rc.name AS category_name,
+                rc.slug AS category_slug,
+                u.username AS author_username,
+                u.display_name AS author_display_name,
+                u.avatar_url AS author_avatar_url,
+                u.role AS author_role,
+                r.updated_at AS last_activity_at
             FROM resources r
             JOIN resource_categories rc ON r.category_id = rc.id
-            JOIN categories c ON rc.category_id = c.id
             JOIN users u ON r.author_id = u.id
-            WHERE c.slug = $1 AND r.slug = $2
+            WHERE rc.slug = $1 AND r.slug = $2 AND r.is_active = true
+            LIMIT 1
             "#,
         )
         .bind(category_slug)
@@ -273,7 +402,49 @@ impl ResourceRepository {
         .fetch_optional(&self.pool)
         .await?;
 
-        Ok(row.map(|r| Self::row_to_resource_with_details(&r)))
+        match row {
+            Some(r) => {
+                let mut details = Self::row_to_resource_with_details(&r);
+                self.hydrate_details(&mut details).await?;
+                Ok(Some(details))
+            }
+            None => Ok(None),
+        }
+    }
+
+    async fn hydrate_details(&self, details: &mut ResourceWithDetails) -> Result<()> {
+        let rid = details.resource.id;
+        let tag_repo = ResourceTagRepository::new(self.pool.clone());
+        let version_repo = ResourceVersionRepository::new(self.pool.clone());
+        let review_repo = ResourceReviewRepository::new(self.pool.clone());
+
+        details.tags = tag_repo.list_by_resource(rid).await?;
+        details.versions = version_repo.find_by_resource_id(rid).await?;
+        details.reviews = review_repo.list_by_resource(rid).await?;
+        Ok(())
+    }
+
+    pub async fn increment_view_count(&self, id: Uuid) -> Result<()> {
+        sqlx::query("UPDATE resources SET view_count = view_count + 1 WHERE id = $1")
+            .bind(id)
+            .execute(&self.pool)
+            .await?;
+        Ok(())
+    }
+
+    pub async fn increment_download_count(&self, id: Uuid) -> Result<Option<ResourceWithDetails>> {
+        let updated = sqlx::query(
+            "UPDATE resources SET download_count = download_count + 1 WHERE id = $1 RETURNING id"
+        )
+        .bind(id)
+        .fetch_optional(&self.pool)
+        .await?;
+
+        if updated.is_some() {
+            self.find_by_id(id).await
+        } else {
+            Ok(None)
+        }
     }
 
     pub async fn list(
@@ -288,86 +459,128 @@ impl ResourceRepository {
         let offset = pagination.offset();
         let limit = pagination.limit();
 
-        let mut where_conditions = Vec::new();
-
-        if let Some(cat_id) = category_id {
-            where_conditions.push(format!("r.category_id = '{}'", cat_id));
-        }
-        where_conditions.push("r.is_active = true".to_string());
-
-        if let Some(s) = search {
-            let escaped = s.replace("'", "''");
-            where_conditions.push(format!("(r.title ILIKE '%{}%' OR r.description ILIKE '%{}%')", escaped, escaped));
-        }
-
-        let where_clause = if where_conditions.is_empty() {
-            "".to_string()
-        } else {
-            format!("WHERE {}", where_conditions.join(" AND "))
-        };
+        let search_pattern = search
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+            .map(|s| format!("%{}%", s));
 
         let order_by = match sort {
-            Some("newest") => "r.created_at DESC",
+            Some("newest") => "r.is_featured DESC, r.created_at DESC",
             Some("oldest") => "r.created_at ASC",
-            Some("most_downloads") => "r.download_count DESC",
-            Some("most_views") => "r.view_count DESC",
-            Some("top_rated") => "r.rating DESC",
-            _ => "r.created_at DESC",
+            Some("updated") | Some("recently_updated") => "r.updated_at DESC",
+            Some("most_downloads") | Some("downloads") => "r.download_count DESC, r.created_at DESC",
+            Some("most_views") | Some("views") => "r.view_count DESC, r.created_at DESC",
+            Some("top_rated") | Some("rating") => "r.rating DESC, r.review_count DESC, r.created_at DESC",
+            Some("featured") => "r.is_featured DESC, r.rating DESC, r.created_at DESC",
+            _ => "r.is_featured DESC, r.created_at DESC",
         };
 
-        let count_query = format!("SELECT COUNT(*) FROM resources r {}", where_clause);
-        let total: i64 = sqlx::query_scalar(&count_query)
-            .fetch_one(&self.pool)
-            .await?;
+        let total: i64 = sqlx::query_scalar(
+            r#"
+            SELECT COUNT(*)
+            FROM resources r
+            JOIN resource_categories rc ON r.category_id = rc.id
+            WHERE r.is_active = true
+              AND ($1::uuid IS NULL OR r.category_id = $1 OR rc.category_id = $1)
+              AND ($2::text IS NULL OR r.title ILIKE $2 OR r.description ILIKE $2)
+            "#,
+        )
+        .bind(category_id)
+        .bind(search_pattern.as_deref())
+        .fetch_one(&self.pool)
+        .await?;
 
         let query = format!(
             r#"
-            SELECT 
-                r.*,
-                c.name as category_name,
-                c.slug as category_slug,
-                u.username as author_username,
-                u.display_name as author_display_name,
-                u.avatar_url as author_avatar_url,
-                u.role as author_role
+            SELECT
+                r.id,
+                r.category_id,
+                r.author_id,
+                r.title,
+                r.slug,
+                r.description,
+                r.external_url,
+                r.version_string AS version,
+                r.version_string,
+                r.download_count,
+                r.view_count,
+                r.rating::double precision AS rating,
+                r.review_count,
+                r.is_featured,
+                r.is_active,
+                rc.color AS category_color,
+                r.created_at,
+                r.updated_at,
+                rc.name AS category_name,
+                rc.slug AS category_slug,
+                u.username AS author_username,
+                u.display_name AS author_display_name,
+                u.avatar_url AS author_avatar_url,
+                u.role AS author_role,
+                r.updated_at AS last_activity_at
             FROM resources r
             JOIN resource_categories rc ON r.category_id = rc.id
-            JOIN categories c ON rc.category_id = c.id
             JOIN users u ON r.author_id = u.id
-            {}
+            WHERE r.is_active = true
+              AND ($1::uuid IS NULL OR r.category_id = $1 OR rc.category_id = $1)
+              AND ($2::text IS NULL OR r.title ILIKE $2 OR r.description ILIKE $2)
             ORDER BY {}
-            LIMIT $1 OFFSET $2
+            LIMIT $3 OFFSET $4
             "#,
-            where_clause, order_by
+            order_by
         );
 
         let rows = sqlx::query(&query)
+            .bind(category_id)
+            .bind(search_pattern.as_deref())
             .bind(limit)
             .bind(offset)
             .fetch_all(&self.pool)
             .await?;
 
-        let data = rows.iter().map(|r| Self::row_to_resource_with_details(r)).collect();
-        let page = pagination.page();
-        let per_page = pagination.per_page();
-        let total_pages = ((total as f64) / (per_page as f64)).ceil() as u64;
+        let mut data: Vec<ResourceWithDetails> = rows
+            .iter()
+            .map(Self::row_to_resource_with_details)
+            .collect();
+
+        if !data.is_empty() {
+            let ids: Vec<Uuid> = data.iter().map(|r| r.resource.id).collect();
+            let tag_rows = sqlx::query(
+                "SELECT id, resource_id, name, slug FROM resource_tags WHERE resource_id = ANY($1) ORDER BY name"
+            )
+            .bind(&ids)
+            .fetch_all(&self.pool)
+            .await?;
+
+            let mut tags_map: std::collections::HashMap<Uuid, Vec<ResourceTag>> =
+                std::collections::HashMap::new();
+            for row in &tag_rows {
+                let tag = ResourceTagRepository::row_to_tag(row);
+                tags_map.entry(tag.resource_id).or_default().push(tag);
+            }
+
+            for item in &mut data {
+                if let Some(tags) = tags_map.remove(&item.resource.id) {
+                    item.tags = tags;
+                }
+            }
+        }
 
         Ok(PaginatedResponse::new(data, total, page, per_page))
     }
 
     pub async fn update(&self, id: Uuid, req: &UpdateResourceRequest) -> Result<ResourceWithDetails> {
-        let row = sqlx::query(
+        sqlx::query(
             r#"
-            UPDATE resources 
+            UPDATE resources
             SET title = COALESCE($1, title),
                 description = COALESCE($2, description),
                 external_url = COALESCE($3, external_url),
-                version = COALESCE($4, version),
+                version_string = COALESCE($4, version_string),
                 is_featured = COALESCE($5, is_featured),
                 is_active = COALESCE($6, is_active),
                 updated_at = $7
             WHERE id = $8
-            RETURNING *
             "#,
         )
         .bind(req.title.as_deref())
@@ -378,10 +591,12 @@ impl ResourceRepository {
         .bind(req.is_active)
         .bind(chrono::Utc::now())
         .bind(id)
-        .fetch_one(&self.pool)
+        .execute(&self.pool)
         .await?;
 
-        Ok(Self::row_to_resource_with_details(&row))
+        self.find_by_id(id)
+            .await?
+            .ok_or_else(|| anyhow!("Resource not found"))
     }
 
     pub async fn delete(&self, id: Uuid) -> Result<()> {
@@ -396,18 +611,17 @@ impl ResourceRepository {
         &self,
         query: &str,
         category_id: Option<Uuid>,
-        author_id: Option<Uuid>,
-        thread_type: Option<ThreadType>,
-        prefix_id: Option<Uuid>,
-        is_solved: Option<bool>,
-        date_from: Option<DateTime<Utc>>,
-        date_to: Option<DateTime<Utc>>,
-        sort: Option<SearchSort>,
-        sort_dir: Option<SortDirection>,
+        _author_id: Option<Uuid>,
+        _thread_type: Option<ThreadType>,
+        _prefix_id: Option<Uuid>,
+        _is_solved: Option<bool>,
+        _date_from: Option<DateTime<Utc>>,
+        _date_to: Option<DateTime<Utc>>,
+        _sort: Option<SearchSort>,
+        _sort_dir: Option<SortDirection>,
         pagination: &PaginationParams,
     ) -> Result<PaginatedResponse<ResourceWithDetails>> {
-        // Implementation would go here
-        Ok(PaginatedResponse::new(vec![], 0, 1, 20))
+        self.list(category_id, pagination, Some("newest"), Some(query.to_string())).await
     }
 
     fn row_to_resource(row: &sqlx::postgres::PgRow) -> Resource {
@@ -419,15 +633,15 @@ impl ResourceRepository {
             slug: row.get("slug"),
             description: row.get("description"),
             external_url: row.get("external_url"),
-            version: row.try_get("version").ok(),
-            version_string: row.try_get("version_string").ok(),
+            version: row.try_get("version").ok().flatten(),
+            version_string: row.try_get("version_string").ok().flatten(),
             download_count: row.get("download_count"),
             view_count: row.get("view_count"),
             rating: row.get("rating"),
             review_count: row.get("review_count"),
             is_featured: row.get("is_featured"),
             is_active: row.get("is_active"),
-            category_color: row.try_get("category_color").ok(),
+            category_color: row.try_get("category_color").ok().flatten(),
             created_at: row.get("created_at"),
             updated_at: row.get("updated_at"),
         }
@@ -443,7 +657,7 @@ impl ResourceRepository {
             author_display_name: row.get("author_display_name"),
             author_avatar_url: row.get("author_avatar_url"),
             author_role: row.get("author_role"),
-            last_activity_at: row.try_get("last_activity_at").ok(),
+            last_activity_at: row.try_get("last_activity_at").ok().flatten(),
             tags: vec![],
             versions: vec![],
             reviews: vec![],
@@ -463,8 +677,8 @@ impl ResourceVersionRepository {
     pub async fn create(&self, version: &ResourceVersion) -> Result<ResourceVersion> {
         let row = sqlx::query(
             r#"
-            INSERT INTO resource_versions (id, resource_id, version_string, changelog, file_url, file_size, is_default, created_at)
-            VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+            INSERT INTO resource_versions (id, resource_id, version_string, changelog, file_url, file_size, is_default, created_at, updated_at)
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
             RETURNING *
             "#,
         )
@@ -476,6 +690,7 @@ impl ResourceVersionRepository {
         .bind(version.file_size)
         .bind(version.is_default)
         .bind(version.created_at)
+        .bind(version.updated_at)
         .fetch_one(&self.pool)
         .await?;
 
@@ -493,26 +708,26 @@ impl ResourceVersionRepository {
 
     pub async fn find_by_resource_id(&self, resource_id: Uuid) -> Result<Vec<ResourceVersion>> {
         let rows = sqlx::query(
-            "SELECT * FROM resource_versions WHERE resource_id = $1 ORDER BY created_at DESC"
+            "SELECT * FROM resource_versions WHERE resource_id = $1 ORDER BY is_default DESC, created_at DESC"
         )
         .bind(resource_id)
         .fetch_all(&self.pool)
         .await?;
 
-        Ok(rows.iter().map(|r| Self::row_to_version(r)).collect())
+        Ok(rows.iter().map(Self::row_to_version).collect())
     }
 
     pub async fn update(&self, id: Uuid, req: &ResourceVersionRequest) -> Result<ResourceVersion> {
         let row = sqlx::query(
             r#"
-            UPDATE resource_versions 
+            UPDATE resource_versions
             SET version_string = COALESCE($1, version_string),
                 changelog = COALESCE($2, changelog),
                 file_url = COALESCE($3, file_url),
                 file_size = COALESCE($4, file_size),
                 is_default = COALESCE($5, is_default),
                 updated_at = NOW()
-            WHERE id = $1
+            WHERE id = $6
             RETURNING *
             "#,
         )
@@ -521,6 +736,7 @@ impl ResourceVersionRepository {
         .bind(req.file_url.as_deref())
         .bind(req.file_size)
         .bind(req.is_default)
+        .bind(id)
         .fetch_one(&self.pool)
         .await?;
 
@@ -555,7 +771,7 @@ impl ResourceVersionRepository {
             file_size: row.get("file_size"),
             is_default: row.get("is_default"),
             created_at: row.get("created_at"),
-            updated_at: row.get("updated_at"),
+            updated_at: row.try_get("updated_at").unwrap_or_else(|_| row.get("created_at")),
         }
     }
 }
@@ -570,11 +786,10 @@ impl ResourceReviewRepository {
     }
 
     pub async fn create(&self, review: &ResourceReview) -> Result<ResourceReview> {
-        let row = sqlx::query(
+        sqlx::query(
             r#"
             INSERT INTO resource_reviews (id, resource_id, author_id, rating, title, content, is_approved, created_at, updated_at)
             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
-            RETURNING *
             "#,
         )
         .bind(review.id)
@@ -586,24 +801,46 @@ impl ResourceReviewRepository {
         .bind(review.is_approved)
         .bind(review.created_at)
         .bind(review.updated_at)
-        .fetch_one(&self.pool)
+        .execute(&self.pool)
         .await?;
 
-        Ok(Self::row_to_review(&row))
+        self.find_by_id(review.id)
+            .await?
+            .ok_or_else(|| anyhow!("Created review not found"))
     }
 
     pub async fn find_by_id(&self, id: Uuid) -> Result<Option<ResourceReview>> {
-        let row = sqlx::query("SELECT * FROM resource_reviews WHERE id = $1")
-            .bind(id)
-            .fetch_optional(&self.pool)
-            .await?;
+        let row = sqlx::query(
+            r#"
+            SELECT
+                rr.*,
+                u.username AS author_username,
+                u.avatar_url AS author_avatar_url,
+                u.display_name AS author_display_name
+            FROM resource_reviews rr
+            JOIN users u ON rr.author_id = u.id
+            WHERE rr.id = $1
+            "#,
+        )
+        .bind(id)
+        .fetch_optional(&self.pool)
+        .await?;
 
         Ok(row.map(|r| Self::row_to_review(&r)))
     }
 
     pub async fn find_by_resource_and_author(&self, resource_id: Uuid, author_id: Uuid) -> Result<Option<ResourceReview>> {
         let row = sqlx::query(
-            "SELECT * FROM resource_reviews WHERE resource_id = $1 AND author_id = $2"
+            r#"
+            SELECT
+                rr.*,
+                u.username AS author_username,
+                u.avatar_url AS author_avatar_url,
+                u.display_name AS author_display_name
+            FROM resource_reviews rr
+            JOIN users u ON rr.author_id = u.id
+            WHERE rr.resource_id = $1 AND rr.author_id = $2
+            "#,
         )
         .bind(resource_id)
         .bind(author_id)
@@ -615,25 +852,34 @@ impl ResourceReviewRepository {
 
     pub async fn list_by_resource(&self, resource_id: Uuid) -> Result<Vec<ResourceReview>> {
         let rows = sqlx::query(
-            "SELECT * FROM resource_reviews WHERE resource_id = $1 AND is_approved = true ORDER BY created_at DESC"
+            r#"
+            SELECT
+                rr.*,
+                u.username AS author_username,
+                u.avatar_url AS author_avatar_url,
+                u.display_name AS author_display_name
+            FROM resource_reviews rr
+            JOIN users u ON rr.author_id = u.id
+            WHERE rr.resource_id = $1 AND rr.is_approved = true
+            ORDER BY rr.created_at DESC
+            "#,
         )
         .bind(resource_id)
         .fetch_all(&self.pool)
         .await?;
 
-        Ok(rows.iter().map(|r| Self::row_to_review(r)).collect())
+        Ok(rows.iter().map(Self::row_to_review).collect())
     }
 
     pub async fn update(&self, id: Uuid, req: &ResourceReviewRequest) -> Result<ResourceReview> {
-        let row = sqlx::query(
+        sqlx::query(
             r#"
-            UPDATE resource_reviews 
-            SET rating = COALESCE($1, rating),
-                title = COALESCE($2, title),
-                content = COALESCE($2, content),
-                updated_at = $3
-            WHERE id = $4
-            RETURNING *
+            UPDATE resource_reviews
+            SET rating = $1,
+                title = $2,
+                content = $3,
+                updated_at = $4
+            WHERE id = $5
             "#,
         )
         .bind(req.rating)
@@ -641,10 +887,12 @@ impl ResourceReviewRepository {
         .bind(&req.content)
         .bind(chrono::Utc::now())
         .bind(id)
-        .fetch_one(&self.pool)
+        .execute(&self.pool)
         .await?;
 
-        Ok(Self::row_to_review(&row))
+        self.find_by_id(id)
+            .await?
+            .ok_or_else(|| anyhow!("Review not found"))
     }
 
     pub async fn delete(&self, id: Uuid) -> Result<()> {
@@ -687,6 +935,7 @@ impl ResourceTagRepository {
             r#"
             INSERT INTO resource_tags (id, resource_id, name, slug)
             VALUES ($1, $2, $3, $4)
+            ON CONFLICT (resource_id, name) DO UPDATE SET slug = EXCLUDED.slug
             RETURNING *
             "#,
         )
@@ -698,6 +947,61 @@ impl ResourceTagRepository {
         .await?;
 
         Ok(Self::row_to_tag(&row))
+    }
+
+    pub async fn find_by_id(&self, id: Uuid) -> Result<Option<ResourceTag>> {
+        let row = sqlx::query("SELECT * FROM resource_tags WHERE id = $1")
+            .bind(id)
+            .fetch_optional(&self.pool)
+            .await?;
+        Ok(row.map(|r| Self::row_to_tag(&r)))
+    }
+
+    pub async fn list_by_resource(&self, resource_id: Uuid) -> Result<Vec<ResourceTag>> {
+        let rows = sqlx::query(
+            "SELECT * FROM resource_tags WHERE resource_id = $1 ORDER BY name"
+        )
+        .bind(resource_id)
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(rows.iter().map(Self::row_to_tag).collect())
+    }
+
+    pub async fn replace_for_resource(&self, resource_id: Uuid, tags: &[String]) -> Result<()> {
+        sqlx::query("DELETE FROM resource_tags WHERE resource_id = $1")
+            .bind(resource_id)
+            .execute(&self.pool)
+            .await?;
+
+        for raw_name in tags {
+            let name = raw_name.trim();
+            if name.is_empty() {
+                continue;
+            }
+            let slug = name
+                .to_lowercase()
+                .chars()
+                .map(|c| if c.is_alphanumeric() { c } else { '-' })
+                .collect::<String>()
+                .split('-')
+                .filter(|s| !s.is_empty())
+                .collect::<Vec<_>>()
+                .join("-");
+            sqlx::query(
+                r#"
+                INSERT INTO resource_tags (id, resource_id, name, slug)
+                VALUES ($1, $2, $3, $4)
+                ON CONFLICT (resource_id, name) DO NOTHING
+                "#,
+            )
+            .bind(Uuid::new_v4())
+            .bind(resource_id)
+            .bind(name)
+            .bind(&slug)
+            .execute(&self.pool)
+            .await?;
+        }
+        Ok(())
     }
 
     pub async fn delete(&self, id: Uuid) -> Result<()> {

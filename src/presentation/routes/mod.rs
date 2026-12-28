@@ -236,29 +236,37 @@ pub fn create_router(
         .route("/categories/:id", get(get_resource_category))
         .route("/categories/:id", put(update_resource_category))
         .route("/categories/:id", delete(delete_resource_category))
+        .route(
+            "/by-slug/:category_slug/:resource_slug",
+            get(get_resource_by_slug),
+        )
         .route("/", get(list_resources))
         .route("/", post(create_resource))
         .route("/:id", get(get_resource))
         .route("/:id", put(update_resource))
         .route("/:id", delete(delete_resource))
-        .route("/:resource_id/versions", get(list_resource_versions))
-        .route("/:resource_id/versions", post(create_resource_version))
-        .route("/:resource_id/versions/:version_id", put(update_resource_version))
-        .route("/:resource_id/versions/:version_id", delete(delete_resource_version))
-        .route("/:resource_id/tags", post(add_resource_tag))
-        .route("/:resource_id/tags/:tag_id", delete(remove_resource_tag))
-        .route("/:resource_id/reviews", post(add_resource_review))
-        .route("/:resource_id/reviews/:review_id", put(update_resource_review))
-        .route("/:resource_id/reviews/:review_id", delete(delete_resource_review))
-        .route("/:resource_id/tags", post(add_resource_tag))
-        .route("/:resource_id/tags/:tag_id", delete(remove_resource_tag));
+        .route("/:id/download", post(track_resource_download))
+        .route("/:id/versions", get(list_resource_versions))
+        .route("/:id/versions", post(create_resource_version))
+        .route("/:id/versions/:version_id", put(update_resource_version))
+        .route(
+            "/:id/versions/:version_id",
+            delete(delete_resource_version),
+        )
+        .route("/:id/tags", get(list_resource_tags))
+        .route("/:id/tags", post(add_resource_tag))
+        .route("/:id/tags/:tag_id", delete(remove_resource_tag))
+        .route("/:id/reviews", get(list_resource_reviews))
+        .route("/:id/reviews", post(add_resource_review))
+        .route("/:id/reviews/:review_id", put(update_resource_review))
+        .route("/:id/reviews/:review_id", delete(delete_resource_review));
 
     let api_routes = Router::new()
         .nest("/auth", auth_routes)
         .nest("/categories", category_routes)
         .nest("/categories", forum_routes)
-        .nest("/categories", resource_routes)
-        .nest("/api", forum_single_routes)
+        .nest("/resources", resource_routes)
+        .merge(forum_single_routes)
         .nest("/threads", thread_routes)
         .nest("/posts", post_routes)
         .nest("/users", user_routes)
@@ -290,17 +298,14 @@ pub fn create_router(
     };
 
     let spa_dir = std::env::var("SPA_DIR").unwrap_or_else(|_| "../vasak-forum-web/dist".to_string());
-    
-    let spa_assets = ServeDir::new(&spa_dir)
-        .append_index_html_on_directories(true);
-    
+
     Router::new()
         .nest("/api", api_routes)
         .merge(SwaggerUi::new("/swagger-ui").url("/api-docs/openapi.json", ApiDoc::openapi()))
         // Serve static assets (JS, CSS, images, favicon, etc.)
         .nest_service("/assets", ServeDir::new(format!("{}/assets", spa_dir)))
         .route_service("/favicon.svg", ServeDir::new(&spa_dir).fallback(get(serve_favicon)))
-        // All other routes serve the SPA index.html
+        // All other non-API routes serve static file if present, otherwise SPA index.html
         .fallback(get(spa_fallback))
         // Los extractores AuthUser y OptionalAuthUser leen los servicios de las extensiones.
         .layer(axum::Extension(auth_service))
@@ -328,23 +333,64 @@ async fn serve_favicon() -> Response<Body> {
         .unwrap()
 }
 
-// Fallback handler for SPA routing - serves index.html for all non-API routes
-async fn spa_fallback(spa_dir: axum::extract::Extension<String>) -> Response<Body> {
-    let index_path = std::path::Path::new(&*spa_dir).join("index.html");
-    
+// Fallback handler for SPA routing - serves static file if it exists, otherwise index.html
+async fn spa_fallback(
+    spa_dir: axum::extract::Extension<String>,
+    uri: axum::http::Uri,
+) -> Response<Body> {
+    let path = uri.path();
+
+    // Return JSON 404 for unknown API paths instead of returning index.html
+    if path.starts_with("/api/") || path == "/api" {
+        return Response::builder()
+            .status(StatusCode::NOT_FOUND)
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(r#"{"error":"Endpoint not found","code":"NOT_FOUND"}"#))
+            .unwrap();
+    }
+
+    let base_dir = std::path::Path::new(&*spa_dir);
+    let trimmed = path.trim_start_matches('/');
+
+    // Try serving a real static file from spa_dir (e.g. /icons.svg, /robots.txt)
+    if !trimmed.is_empty() && !trimmed.contains("..") {
+        let candidate = base_dir.join(trimmed);
+        if candidate.is_file() {
+            if let Ok(content) = tokio::fs::read(&candidate).await {
+                let content_type = match candidate.extension().and_then(|e| e.to_str()) {
+                    Some("html") => "text/html; charset=utf-8",
+                    Some("js") | Some("mjs") => "application/javascript; charset=utf-8",
+                    Some("css") => "text/css; charset=utf-8",
+                    Some("svg") => "image/svg+xml",
+                    Some("png") => "image/png",
+                    Some("jpg") | Some("jpeg") => "image/jpeg",
+                    Some("webp") => "image/webp",
+                    Some("ico") => "image/x-icon",
+                    Some("json") => "application/json",
+                    Some("woff2") => "font/woff2",
+                    Some("woff") => "font/woff",
+                    Some("txt") => "text/plain; charset=utf-8",
+                    _ => "application/octet-stream",
+                };
+                return Response::builder()
+                    .status(StatusCode::OK)
+                    .header(header::CONTENT_TYPE, content_type)
+                    .body(Body::from(content))
+                    .unwrap();
+            }
+        }
+    }
+
+    let index_path = base_dir.join("index.html");
     match tokio::fs::read(&index_path).await {
-        Ok(content) => {
-            Response::builder()
-                .status(StatusCode::OK)
-                .header(header::CONTENT_TYPE, "text/html; charset=utf-8")
-                .body(Body::from(content))
-                .unwrap()
-        }
-        Err(_) => {
-            Response::builder()
-                .status(StatusCode::NOT_FOUND)
-                .body(Body::from("SPA index.html not found"))
-                .unwrap()
-        }
+        Ok(content) => Response::builder()
+            .status(StatusCode::OK)
+            .header(header::CONTENT_TYPE, "text/html; charset=utf-8")
+            .body(Body::from(content))
+            .unwrap(),
+        Err(_) => Response::builder()
+            .status(StatusCode::NOT_FOUND)
+            .body(Body::from("SPA index.html not found"))
+            .unwrap(),
     }
 }
