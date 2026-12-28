@@ -4793,3 +4793,112 @@ pub async fn delete_user_note(
         }
     }
 }
+
+#[utoipa::path(
+    post,
+    path = "/api/users/me/online",
+    responses(
+        (status = 200, description = "User status updated"),
+        (status = 401, description = "Unauthorized"),
+    ),
+    tag = "presence"
+)]
+pub async fn set_user_online(
+    State(state): State[AppState],
+    AuthUser(user): AuthUser,
+) -> Response {
+    match state.user_service.mark_user_online(user.id).await {
+        Ok(user) => json_response(StatusCode::OK, serde_json::json!({
+            "is_online": user.is_online,
+            "last_seen_at": user.last_seen_at
+        })),
+        Err(e) => server_error(e)
+    }
+}
+
+#[utoipa::path(
+    post,
+    path = "/api/users/me/offline",
+    responses(
+        (status = 200, description = "User status updated to offline"),
+        (status = 401, description = "Unauthorized"),
+    ),
+    tag = "presence"
+)]
+pub async fn set_user_offline(
+    State(state): State[AppState],
+    AuthUser(user): AuthUser,
+) -> Response {
+    match state.user_service.mark_user_offline(user.id).await {
+        Ok(user) => json_response(StatusCode::OK, serde_json::json!({
+            "is_online": user.is_online,
+            "last_seen_at": user.last_seen_at
+        })),
+        Err(e) => server_error(e)
+    }
+}
+
+#[utoipa::path(
+    get,
+    path = "/api/users/online",
+    responses(
+        (status = 200, description = "List online users"),
+        (status = 401, description = "Unauthorized"),
+    ),
+    security(("bearer_auth" = [])),
+    tag = "presence"
+)]
+pub async fn list_online_users(
+    State(state): State[AppState],
+    AuthUser(_): AuthUser,
+    Query(params): Query<serde_json::Value>,
+) -> Response {
+    let minutes: i64 = params.get("minutes")
+        .and_then(|v| v.as_i64())
+        .unwrap_or(5);
+    
+    match state.user_service.get_online_users(minutes).await {
+        Ok(users) => {
+            let result: Vec<serde_json::Value> = users
+                .into_iter()
+                .map(|u| serde_json::json!({
+                    "id": u.id,
+                    "username": u.username,
+                    "is_online": u.is_online,
+                    "last_seen_at": u.last_seen_at
+                }))
+                .collect();
+            json_response(StatusCode::OK, serde_json::json!(result))
+        }
+        Err(e) => server_error(e)
+    }
+}
+
+#[utoipa::path(
+    get,
+    path = "/api/users/{user_id}/online",
+    responses(
+        (status = 200, description = "Check if user is online"),
+        (status = 401, description = "Unauthorized"),
+        (status = 404, description = "User not found"),
+    ),
+    security(("bearer_auth" = [])),
+    tag = "presence"
+)]
+pub async fn check_user_online(
+    State(state): State[AppState],
+    AuthUser(_): AuthUser,
+    Path(user_id): Path[Uuid],
+) -> Response {
+    match state.user_service.is_user_online(user_id).await {
+        Ok(is_online) => json_response(StatusCode::OK, serde_json::json!({"is_online": is_online})),
+        Err(e) => {
+            if e.to_string().contains("not found") {
+                error_response(StatusCode::NOT_FOUND, "User not found", "USER_NOT_FOUND")
+            } else {
+                server_error(e)
+            }
+        }
+    }
+}
+

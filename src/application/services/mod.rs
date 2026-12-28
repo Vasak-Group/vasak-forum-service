@@ -1209,6 +1209,31 @@ impl PostService {
         self.post_repo.delete(id, post.post.thread_id).await
     }
 
+    /// Mark user as online
+    pub async fn mark_user_online(&self, user_id: Uuid) -> Result<Option<User>> {
+        self.user_repo.mark_user_online(user_id).await
+    }
+
+    /// Mark user as offline
+    pub async fn mark_user_offline(&self, user_id: Uuid) -> Result<Option<User>> {
+        self.user_repo.mark_user_offline(user_id).await
+    }
+
+    /// Get users currently online (active within the last N minutes)
+    pub async fn get_online_users(&self, minutes: i64) -> Result<Vec<User>> {
+        self.user_repo.get_online_users(minutes).await
+    }
+
+    /// Check if a specific user is online
+    pub async fn is_user_online(&self, user_id: Uuid) -> Result<bool> {
+        self.user_repo.is_user_online(user_id).await
+    }
+
+    /// Get count of currently online users
+    pub async fn get_online_users_count(&self) -> Result<i64> {
+        self.user_repo.get_online_users_count().await
+    }
+
     /// Create a new conversation between two users
     pub async fn create_conversation(&self, user_id: Uuid, other_user_id: Uuid) -> Result<Conversation> {
         self.user_repo.create_conversation(user_id, other_user_id).await
