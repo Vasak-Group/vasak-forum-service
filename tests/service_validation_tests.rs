@@ -581,3 +581,125 @@ async fn test_resource_with_details_structure() {
     assert!(json["versions"].is_array());
     assert!(json["reviews"].is_array());
 }
+
+#[tokio::test]
+async fn test_thread_model_creation() {
+    use vasak_forum_service::domain::models::Thread;
+    use chrono::Utc;
+
+    let now = Utc::now();
+    let thread = Thread {
+        id: Uuid::new_v4(),
+        category_id: Uuid::new_v4(),
+        forum_id: None,
+        author_id: Uuid::new_v4(),
+        title: "Test Thread".to_string(),
+        slug: "test-thread".to_string(),
+        content: "Test content".to_string(),
+        is_pinned: false,
+        is_locked: false,
+        view_count: 0,
+        reply_count: 0,
+        last_activity_at: now,
+        created_at: now,
+        updated_at: now,
+        thread_type: vasak_forum_service::domain::models::ThreadType::Discussion,
+        prefix_id: None,
+        solution_post_id: None,
+        poll_options: None,
+        poll_closes_at: None,
+        poll_public_votes: false,
+    };
+
+    let json = serde_json::to_value(&thread).unwrap();
+    assert_eq!(json["title"], "Test Thread");
+    assert_eq!(json["slug"], "test-thread");
+    assert_eq!(json["view_count"], 0);
+    assert_eq!(json["reply_count"], 0);
+}
+
+#[tokio::test]
+async fn test_thread_model_serialization() {
+    use vasak_forum_service::domain::models::Thread;
+    use chrono::Utc;
+
+    let now = Utc::now();
+    let thread = Thread {
+        id: Uuid::new_v4(),
+        category_id: Uuid::new_v4(),
+        forum_id: None,
+        author_id: Uuid::new_v4(),
+        title: "Test Thread".to_string(),
+        slug: "test-thread".to_string(),
+        content: "Test content".to_string(),
+        is_pinned: false,
+        is_locked: false,
+        view_count: 0,
+        reply_count: 0,
+        last_activity_at: now,
+        created_at: now,
+        updated_at: now,
+        thread_type: vasak_forum_service::domain::models::ThreadType::Discussion,
+        prefix_id: None,
+        solution_post_id: None,
+        poll_options: None,
+        poll_closes_at: None,
+        poll_public_votes: false,
+    };
+
+    let json = serde_json::to_value(&thread).unwrap();
+    assert_eq!(json["title"], "Test Thread");
+    assert_eq!(json["slug"], "test-thread");
+    assert_eq!(json["view_count"], 0);
+    assert_eq!(json["reply_count"], 0);
+}
+
+#[tokio::test]
+async fn test_post_model_creation() {
+    use vasak_forum_service::domain::models::Post;
+    use chrono::Utc;
+
+    let now = Utc::now();
+    let post = Post {
+        id: Uuid::new_v4(),
+        thread_id: Uuid::new_v4(),
+        author_id: Uuid::new_v4(),
+        content: "Test post content".to_string(),
+        is_solution: false,
+        up_votes: 0,
+        down_votes: 0,
+        created_at: now,
+        updated_at: now,
+    };
+
+    let json = serde_json::to_value(&post).unwrap();
+    assert_eq!(json["content"], "Test post content");
+    assert_eq!(json["is_solution"], false);
+    assert_eq!(json["up_votes"], 0);
+    assert_eq!(json["down_votes"], 0);
+}
+
+#[tokio::test]
+async fn test_post_model_serialization() {
+    use vasak_forum_service::domain::models::Post;
+    use chrono::Utc;
+
+    let now = Utc::now();
+    let post = Post {
+        id: Uuid::new_v4(),
+        thread_id: Uuid::new_v4(),
+        author_id: Uuid::new_v4(),
+        content: "Test post content".to_string(),
+        is_solution: false,
+        up_votes: 0,
+        down_votes: 0,
+        created_at: now,
+        updated_at: now,
+    };
+
+    let json = serde_json::to_value(&post).unwrap();
+    assert_eq!(json["content"], "Test post content");
+    assert_eq!(json["is_solution"], false);
+    assert_eq!(json["up_votes"], 0);
+    assert_eq!(json["down_votes"], 0);
+}

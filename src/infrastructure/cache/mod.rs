@@ -1,4 +1,4 @@
-//! Cache abstraction with in-memory implementation (Redis optional via feature)
+//! Cache abstraction - in-memory implementation
 
 use serde::{de::DeserializeOwned, Serialize};
 use std::collections::HashMap;
@@ -99,92 +99,7 @@ impl Default for MemoryCache {
     }
 }
 
-/// Redis cache implementation (enabled with `redis-cache` feature)
-#[cfg(feature = "redis-cache")]
-pub mod redis_cache {
-    use super::*;
-    use redis::{aio::MultiplexedConnection, Client, Commands};
-    use std::time::Duration;
-
-    pub struct RedisCache {
-        conn: MultiplexedConnection,
-    }
-
-    impl RedisCache {
-        pub async fn new(url: &str, max_connections: u32) -> anyhow::Result<Self> {
-            let client = Client::open(url)?;
-            let conn = client.get_multiplexed_async_connection().await?;
-            Ok(Self { conn })
-        }
-
-        pub async fn get<T: DeserializeOwned + Send>(
-            &self,
-            key: &str,
-        ) -> anyhow::Result<Option<T>> {
-            let mut conn = self.conn.clone();
-            let value: Option<Vec<u8>> = conn.get(key).await?;
-            if let Some(bytes) = value {
-                Ok(Some(serde_json::from_slice(&bytes)?))
-            } else {
-                Ok(None)
-            }
-        }
-
-        pub async fn set<T: Serialize + Send>(
-            &self,
-            key: &str,
-            value: &T,
-            ttl: Duration,
-        ) -> anyhow::Result<()> {
-            let mut conn = self.conn.clone();
-            let json = serde_json::to_vec(value)?;
-            if ttl.as_secs() > 0 {
-                conn.set_ex(key, json, ttl.as_secs() as usize).await?;
-            } else {
-                conn.set(key, json).await?;
-            }
-            Ok(())
-        }
-
-        pub async fn delete(&self, key: &str) -> anyhow::Result<()> {
-            let mut conn = self.conn.clone();
-            conn.del(key).await?;
-            Ok(())
-        }
-
-        pub async fn exists(&self, key: &str) -> anyhow::Result<bool> {
-            let mut conn = self.conn.clone();
-            let exists: bool = conn.exists(key).await?;
-            Ok(exists)
-        }
-
-        pub async fn clear(&self) -> anyhow::Result<()> {
-            Ok(())
-        }
-    }
-}
-
-/// Cache factory - creates the appropriate backend based on configuration
-pub async fn create_cache(redis_url: Option<String>) -> anyhow::Result<Arc<MemoryCache>> {
-    if let Some(url) = redis_url {
-        if !url.trim().is_empty() {
-            #[cfg(feature = "redis-cache")]
-            {
-                let cache = redis_cache::RedisCache::new(&url, 10).await?;
-                // Note: RedisCache doesn't implement the same trait, so we'd need a wrapper
-                // For now, fall back to memory cache
-                tracing::warn!(
-                    "Redis URL provided but RedisCache not fully integrated, using memory cache"
-                );
-            }
-            #[cfg(not(feature = "redis-cache"))]
-            {
-                tracing::warn!(
-                    "Redis URL provided but redis-cache feature not enabled, using memory cache"
-                );
-            }
-        }
-    }
-
+/// Cache factory - always uses memory cache
+pub async fn create_cache(_redis_url: Option<String>) -> anyhow::Result<Arc<MemoryCache>> {
     Ok(Arc::new(MemoryCache::new()))
 }
