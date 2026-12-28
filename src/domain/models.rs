@@ -96,6 +96,23 @@ impl ThreadType {
 pub enum VoteType {
     Up,
     Down,
+    Helpful,
+    Funny,
+    Insightful,
+    Controversial,
+}
+
+impl VoteType {
+    pub fn xp_weight(&self) -> i64 {
+        match self {
+            VoteType::Up => 1,
+            VoteType::Down => 0,
+            VoteType::Helpful => 2,
+            VoteType::Funny => 1,
+            VoteType::Insightful => 3,
+            VoteType::Controversial => 0,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, sqlx::Type, ToSchema)]
@@ -614,6 +631,7 @@ pub struct PollOption {
 #[derive(Debug, Deserialize, ToSchema)]
 pub struct VotePollRequest {
     pub option_id: Uuid,
+    pub vote_type: VoteType,
 }
 
 #[derive(Debug, Serialize, ToSchema)]

@@ -1782,7 +1782,32 @@ pub mod repositories {
                 .await?;
             }
 
-            tx.commit().await?;
+
+
+            // Grant XP to thread author for new vote
+            let xp_to_grant = vote_type.xp_weight();
+            let post_author_id = sqlx::query_as::<_, crate::domain::models::Uuid>(
+                "SELECT author_id FROM threads WHERE id = $1"
+            )
+            .bind(thread_id)
+            .fetch_optional(&*tx)
+            .await??;
+
+            let _ = sqlx::query(
+                "UPDATE users SET total_xp = total_xp + $1, updated_at = NOW() WHERE id = $2"
+            )
+            .bind(xp_to_grant)
+            .bind(post_author_id)
+            .execute(&mut *tx)
+            .await?;
+
+            // Record XP transaction
+            let _ = sqlx::query(
+                "INSERT INTO xp_transactions (id, user_id, xp_source_type, multiplier_applied, created_at) VALUES (gen_random_uuid(), $1, 'poll_vote', 1.0, NOW())"
+            )
+            .bind(post_author_id)
+            .execute(&mut *tx)
+            .await?;            tx.commit().await?;
             Ok(())
         }
 
@@ -3445,4 +3470,87 @@ pub use self::repositories::UserRepository;
             }
         }
 
+        /// Mark a post as read by a user
+        pub async fn mark_post_read(&self, user_id: Uuid, post_id: Uuid) -> Result<()> {
+            let existing = sqlx::query_scalar::<_, i64>(
+                "SELECT COUNT(*) FROM post_reads WHERE user_id = $1 AND post_id = $2"
+            )
+            .bind(user_id)
+            .bind(post_id)
+            .fetch_one(&self.pool)
+            .await?;
+
+            if existing == 0 {
+                let read_id = uuid::Uuid::new_v4();
+                sqlx::query(
+                    "INSERT INTO post_reads (id, user_id, post_id, read_at) VALUES ($1, $2, $3, NOW())"
+                )
+                .bind(&read_id)
+                .bind(user_id)
+                .bind(post_id)
+                .execute(&self.pool)
+                .await?;
+
+                // Grant XP if configured
+                let mark_read_on_view: String = "true".into();
+                if mark_read_on_view == "true" {
+                    let xp_to_grant: i64 = 1;
+                    let _ = sqlx::query(
+                        "UPDATE users SET total_xp = total_xp + $1, updated_at = NOW() WHERE id = $2"
+                    )
+                    .bind(xp_to_grant)
+                    .bind(user_id)
+                    .execute(&self.pool)
+                    .await?;
+
+                    let _ = sqlx::query(
+                        "INSERT INTO xp_transactions (id, user_id, xp_source_type, multiplier_applied, created_at) VALUES (gen_random_uuid(), $1, 'mark_read', 1.0, NOW())"
+                    )
+                    .bind(user_id)
+                    .execute(&self.pool)
+                    .await?;
+                }
+            }
+
+            Ok(())
+        }
+
+        /// Check if a post has been read by a user
+        pub async fn is_post_read(&self, user_id: Uuid, post_id: Uuid) -> Result<bool> {
+            let count = sqlx::query_scalar::<_, i64>(
+                "SELECT COUNT(*) FROM post_reads WHERE user_id = $1 AND post_id = $2"
+            )
+            .bind(user_id)
+            .bind(post_id)
+            .fetch_one(&self.pool)
+            .await?;
+
+            Ok(count > 0)
+        }
+
+        /// Get count of unread posts for a user in a thread
+        pub async fn get_unread_post_count(&self, user_id: Uuid, thread_id: Uuid) -> Result<i64> {
+            let unread = sqlx::query_scalar(
+                "SELECT COUNT(*) FROM posts p JOIN post_reads pr ON p.id = pr.post_id WHERE p.thread_id = $1 AND pr.user_id = $2 AND pr.read_at IS NULL"
+            )
+            .bind(thread_id)
+            .bind(user_id)
+            .fetch_one(&self.pool)
+            .await?;
+
+            Ok(unread)
+        }
+
+        /// Get recently read posts by a user
+        pub async fn get_recently_read_posts(&self, user_id: Uuid, limit: i64) -> Result<Vec<(Post, chrono::DateTime<Utc>)>> {
+            let rows = sqlx::query_as(
+                "SELECT p.*, pr.read_at FROM posts p JOIN post_reads pr ON p.id = pr.post_id WHERE pr.user_id = $1 AND pr.read_at IS NOT NULL ORDER BY pr.read_at DESC LIMIT $2"
+            )
+            .bind(user_id)
+            .bind(limit)
+            .fetch_all(&self.pool)
+            .await?;
+
+            Ok(rows)
+        }
 

@@ -1984,7 +1984,7 @@ pub async fn vote_poll(
 ) -> Response {
     match state
         .thread_service
-        .vote_poll(thread_id, user.id, payload.option_id)
+        .vote_poll(thread_id, user.id, payload.option_id, payload.vote_type)
         .await
     {
         Ok(results) => json_response(StatusCode::OK, results),
