@@ -53,6 +53,20 @@ impl Default for UserRole {
 pub enum ReportTarget {
     Thread,
     Post,
+    User,
+    Category,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, ToSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum ReportReason {
+    Spam,
+    Harassment,
+    InappropriateContent,
+    Misinformation,
+    OffTopic,
+    Flamebait,
+    Other,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, sqlx::Type, ToSchema)]
@@ -61,6 +75,7 @@ pub enum ReportTarget {
 pub enum ReportStatus {
     Pending,
     Resolved,
+    Dismissed,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, sqlx::Type, ToSchema)]
@@ -539,8 +554,7 @@ pub struct UpdateUserRequest {
 pub struct CreateReportRequest {
     pub target_type: ReportTarget,
     pub target_id: Uuid,
-    #[validate(length(min = 1, max = 500, message = "Reason must be 1-500 characters"))]
-    pub reason: String,
+    pub reason: ReportReason,
 }
 
 #[derive(Debug, Deserialize, Validate, ToSchema)]
