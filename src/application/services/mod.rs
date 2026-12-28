@@ -937,6 +937,41 @@ impl ThreadService {
             .ok_or_else(|| anyhow!("Failed to fetch updated thread"))
     }
 
+    /// Lock or unlock a thread
+    /// - `locked: true` to lock, `locked: false` to unlock
+    /// - Thread creators can lock/unlock their own threads
+    /// - Moderators/admins can lock/unlock any thread
+    pub async fn lock_unlock_thread(
+        &self,
+        id: Uuid,
+        actor_id: Uuid,
+        actor_role: UserRole,
+        locked: bool,
+    ) -> Result<ThreadWithDetails> {
+        let thread = self
+            .thread_repo
+            .find_by_id(id)
+            .await?
+            .ok_or_else(|| anyhow!("Thread not found"))?;
+
+        // Check permissions: author can lock/unlock own thread, admins/mods can do any
+        let can_manage = thread.thread.author_id == actor_id
+            || matches!(actor_role, UserRole::Admin | UserRole::Moderator);
+
+        if !can_manage {
+            return Err(anyhow!("Insufficient permissions"));
+        }
+
+        self.thread_repo
+            .update_lock(id, locked)
+            .await?;
+
+        self.thread_repo
+            .find_by_id(id)
+            .await?
+            .ok_or_else(|| anyhow!("Failed to fetch updated thread"))
+    }
+
     pub async fn delete(&self, id: Uuid, actor_id: Uuid, actor_role: UserRole) -> Result<()> {
         let thread = self
             .thread_repo

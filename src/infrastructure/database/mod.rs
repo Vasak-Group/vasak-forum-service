@@ -1922,6 +1922,22 @@ pub mod repositories {
             }
         }
 
+        /// Update only the is_locked field for a thread
+        pub async fn update_lock(&self, id: Uuid, locked: bool) -> Result<()> {
+            sqlx::query(
+                r#"
+                UPDATE threads
+                SET is_locked = $1, updated_at = NOW()
+                WHERE id = $2
+                "#,
+            )
+            .bind(locked)
+            .bind(id)
+            .execute(&self.pool)
+            .await?;
+            Ok(())
+        }
+
         fn row_to_thread_with_details(row: &sqlx::postgres::PgRow) -> ThreadWithDetails {
             ThreadWithDetails {
                 thread: Self::row_to_thread(row),
