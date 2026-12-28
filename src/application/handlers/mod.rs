@@ -1877,6 +1877,148 @@ pub async fn add_thread_reaction(
     security(("bearer_auth" = [])),
     tag = "notifications"
 )]
+
+#[utoipa::path(
+    get,
+    path = "/api/reactions/post/{post_id}/count-by-type",
+    responses(
+        (status = 200, description = "Post reaction count by type"),
+        (status = 400, description = "Invalid reaction type"),
+        (status = 401, description = "Unauthorized"),
+    ),
+    security(("bearer_auth" = [])),
+    tag = "reactions"
+)]
+pub async fn get_post_reaction_counts_by_type(
+    State(state): State[AppState],
+    AuthUser(user): AuthUser,
+    Path(post_id): Path[Uuid],
+    Query(req): Query<serde_json::Value>,
+) -> Response {
+    let reaction_type = req.get("reaction_type").and_then(|v| v.as_str())
+        .ok_or("reaction_type required")?;
+    
+    let reaction_type = match reaction_type {
+        "like" => ReactionType::Like,
+        "love" => ReactionType::Love,
+        "useful" => ReactionType::Useful,
+        "funny" => ReactionType::Funny,
+        "disagree" => ReactionType::Disagree,
+        "celebrate" => ReactionType::Celebrate,
+        "fire" => ReactionType::Fire,
+        "thumbs_up" => ReactionType::ThumbsUp,
+        "thumbs_down" => ReactionType::ThumbsDown,
+        "surprised" => ReactionType::Surprised,
+        "laughing" => ReactionType::Laughing,
+        "heart" => ReactionType::Heart,
+        "star" => ReactionType::Star,
+        "idea" => ReactionType::Idea,
+        "question" => ReactionType::Question,
+        _ => return error_response(StatusCode::BAD_REQUEST, "Invalid reaction type", "INVALID_REACTION_TYPE"),
+    };
+    
+    match state
+        .reaction_service
+        .get_post_reaction_counts_by_type(post_id, reaction_type)
+        .await
+    {
+        Ok(count) => json_response(StatusCode::OK, serde_json::json!({"reaction_type": reaction_type.to_string().to_lowercase(), "count": count})),
+        Err(e) => server_error(e)
+    }
+}
+
+#[utoipa::path(
+    get,
+    path = "/api/reactions/thread/{thread_id}/count-by-type",
+    responses(
+        (status = 200, description = "Thread reaction count by type"),
+        (status = 400, description = "Invalid reaction type"),
+        (status = 401, description = "Unauthorized"),
+    ),
+    security(("bearer_auth" = [])),
+    tag = "reactions"
+)]
+pub async fn get_thread_reaction_counts_by_type(
+    State(state): State[AppState],
+    AuthUser(user): AuthUser,
+    Path(thread_id): Path[Uuid],
+    Query(req): Query<serde_json::Value>,
+) -> Response {
+    let reaction_type = req.get("reaction_type").and_then(|v| v.as_str())
+        .ok_or("reaction_type required")?;
+    
+    let reaction_type = match reaction_type {
+        "like" => ReactionType::Like,
+        "love" => ReactionType::Love,
+        "useful" => ReactionType::Useful,
+        "funny" => ReactionType::Funny,
+        "disagree" => ReactionType::Disagree,
+        "celebrate" => ReactionType::Celebrate,
+        "fire" => ReactionType::Fire,
+        "thumbs_up" => ReactionType::ThumbsUp,
+        "thumbs_down" => ReactionType::ThumbsDown,
+        "surprised" => ReactionType::Surprised,
+        "laughing" => ReactionType::Laughing,
+        "heart" => ReactionType::Heart,
+        "star" => ReactionType::Star,
+        "idea" => ReactionType::Idea,
+        "question" => ReactionType::Question,
+        _ => return error_response(StatusCode::BAD_REQUEST, "Invalid reaction type", "INVALID_REACTION_TYPE"),
+    };
+    
+    match state
+        .reaction_service
+        .get_thread_reaction_counts_by_type(thread_id, reaction_type)
+        .await
+    {
+        Ok(count) => json_response(StatusCode::OK, serde_json::json!({"reaction_type": reaction_type.to_string().to_lowercase(), "count": count})),
+        Err(e) => server_error(e)
+    }
+}
+
+#[utoipa::path(
+    get,
+    path = "/api/reactions/thread/{thread_id}/posts-by-reactions",
+    responses(
+        (status = 200, description = "Posts sorted by reaction count"),
+        (status = 401, description = "Unauthorized"),
+    ),
+    security(("bearer_auth" = [])),
+    tag = "reactions"
+)]
+pub async fn get_thread_posts_by_reaction_count(
+    State(state): State[AppState],
+    AuthUser(user): AuthUser,
+    Path(thread_id): Path[Uuid],
+    Query(params): Query<serde_json::Value>,
+) -> Response {
+    let limit: i64 = params.get("limit")
+        .and_then(|v| v.as_i64())
+        .unwrap_or(10);
+    
+    match state
+        .reaction_service
+        .get_thread_posts_by_reaction_count(thread_id, limit)
+        .await
+    {
+        Ok(posts) => {
+            let result: Vec<serde_json::Value> = posts
+                .into_iter()
+                .map(|(post, count)| {
+                    serde_json::json!({
+                        "id": post.id,
+                        "title": post.title,
+                        "author_username": post.author_username,
+                        "react_count": count
+                    })
+                })
+                .collect();
+            json_response(StatusCode::OK, serde_json::json!(result))
+        }
+        Err(e) => server_error(e)
+    }
+}
+
 pub async fn list_notifications(
     State(state): State<AppState>,
     AuthUser(user): AuthUser,

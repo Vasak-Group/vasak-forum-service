@@ -1483,10 +1483,64 @@ impl ReactionService {
         })
     }
 
-    // Note: get_user_thread_reaction not implemented in repo yet, would need to add
-}
+    /// Check if user has reacted to a post with specific type
+    pub async fn user_post_reaction_exists(
+        &self,
+        post_id: Uuid,
+        user_id: Uuid,
+        reaction_type: ReactionType,
+    ) -> Result<bool> {
+        self.reaction_repo
+            .user_post_reaction_exists(post_id, user_id, reaction_type)
+            .await
+    }
 
-pub struct NotificationService {
+    /// Check if user has reacted to a thread with specific type
+    pub async fn user_thread_reaction_exists(
+        &self,
+        thread_id: Uuid,
+        user_id: Uuid,
+        reaction_type: ReactionType,
+    ) -> Result<bool> {
+        self.reaction_repo
+            .user_thread_reaction_exists(thread_id, user_id, reaction_type)
+            .await
+    }
+
+    /// Get post reaction counts filtered by type
+    pub async fn get_post_reaction_counts_by_type(
+        &self,
+        post_id: Uuid,
+        reaction_type: ReactionType,
+    ) -> Result<i64> {
+        self.reaction_repo
+            .get_post_reaction_counts_by_type(post_id, reaction_type)
+            .await
+    }
+
+    /// Get thread reaction counts filtered by type
+    pub async fn get_thread_reaction_counts_by_type(
+        &self,
+        thread_id: Uuid,
+        reaction_type: ReactionType,
+    ) -> Result<i64> {
+        self.reaction_repo
+            .get_thread_reaction_counts_by_type(thread_id, reaction_type)
+            .await
+    }
+
+    /// Get posts in a thread sorted by reaction count
+    pub async fn get_thread_posts_by_reaction_count(
+        &self,
+        thread_id: Uuid,
+        limit: i64,
+    ) -> Result<Vec<(Post, i64)>> {
+        self.thread_repo
+            .get_thread_posts_by_reaction_count(thread_id, limit)
+            .await
+    }
+
+    pub struct NotificationService {
     notification_repo: NotificationRepository,
 }
 

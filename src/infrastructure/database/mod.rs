@@ -2938,7 +2938,91 @@ impl ReactionRepository {
         .bind(user_id)
         .fetch_optional(&self.pool)
         .await?;
-        Ok(reaction_type.and_then(|s| s.parse().ok()))
+Ok(reaction_type.and_then(|s| s.parse().ok()))
+    }
+
+    /// Check if a user has reacted to a post with a specific type
+    pub async fn user_post_reaction_exists(
+        &self,
+        post_id: Uuid,
+        user_id: Uuid,
+        reaction_type: ReactionType,
+    ) -> anyhow::Result<bool> {
+        let count = sqlx::query_scalar(
+            r#"
+            SELECT COUNT(*) FROM post_reactions
+            WHERE post_id = $1 AND user_id = $2 AND reaction_type = $3
+            "#,
+        )
+        .bind(post_id)
+        .bind(user_id)
+        .bind(reaction_type)
+        .fetch_one(&self.pool)
+        .await?;
+
+        Ok(count > 0)
+    }
+
+    /// Check if a user has reacted to a thread with a specific type
+    pub async fn user_thread_reaction_exists(
+        &self,
+        thread_id: Uuid,
+        user_id: Uuid,
+        reaction_type: ReactionType,
+    ) -> anyhow::Result<bool> {
+        let count = sqlx::query_scalar(
+            r#"
+            SELECT COUNT(*) FROM thread_reactions
+            WHERE thread_id = $1 AND user_id = $2 AND reaction_type = $3
+            "#,
+        )
+        .bind(thread_id)
+        .bind(user_id)
+        .bind(reaction_type)
+        .fetch_one(&self.pool)
+        .await?;
+
+        Ok(count > 0)
+    }
+
+    /// Get post reaction counts filtered by specific reaction type
+    pub async fn get_post_reaction_counts_by_type(
+        &self,
+        post_id: Uuid,
+        reaction_type: ReactionType,
+    ) -> anyhow::Result<i64> {
+        let count = sqlx::query_scalar(
+            r#"
+            SELECT COUNT(*) FROM post_reactions
+            WHERE post_id = $1 AND reaction_type = $2
+            "#,
+        )
+        .bind(post_id)
+        .bind(reaction_type)
+        .fetch_one(&self.pool)
+        .await?;
+
+        Ok(count)
+    }
+
+    /// Get thread reaction counts filtered by specific reaction type
+    pub async fn get_thread_reaction_counts_by_type(
+        &self,
+        thread_id: Uuid,
+        reaction_type: ReactionType,
+    ) -> anyhow::Result<i64> {
+        let count = sqlx::query_scalar(
+            r#"
+            SELECT COUNT(*) FROM thread_reactions
+            WHERE thread_id = $1 AND reaction_type = $2
+            "#,
+        )
+        .bind(thread_id)
+        .bind(reaction_type)
+        .fetch_one(&self.pool)
+        .await?;
+
+        Ok(count)
     }
 
     // Thread reactions
