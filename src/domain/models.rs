@@ -347,6 +347,17 @@ pub struct Notification {
     pub data: Option<serde_json::Value>,
     pub read_at: Option<DateTime<Utc>>,
     pub created_at: DateTime<Utc>,
+    pub muted: Option<bool>,
+    pub frequency: Option<NotificationFrequency>,
+    pub types_preferred: Option<Vec<String>>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum NotificationFrequency {
+    Instant,
+    Digest,
+    Disabled,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, FromRow, ToSchema)]
