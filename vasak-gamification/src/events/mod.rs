@@ -62,6 +62,14 @@ pub enum GamificationEvent {
         admin_id: Uuid,
         timestamp: DateTime<Utc>,
     },
+    /// Admin manually granted/penalized karma
+    AdminKarmaGranted {
+        user_id: Uuid,
+        amount: i64,
+        reason: String,
+        admin_id: Uuid,
+        timestamp: DateTime<Utc>,
+    },
     /// Achievement was unlocked (emitted by engine, can trigger notifications)
     AchievementUnlocked {
         user_id: Uuid,

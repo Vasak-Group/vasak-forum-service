@@ -20,6 +20,8 @@ pub enum XpSourceType {
     BonusEvent,
     /// Manual admin grant/penalty
     AdminGrant,
+    /// Karma received from community interactions
+    Karma,
 }
 
 impl XpSourceType {
@@ -29,6 +31,7 @@ impl XpSourceType {
             Self::Achievement => "achievement",
             Self::BonusEvent => "bonus_event",
             Self::AdminGrant => "admin_grant",
+            Self::Karma => "karma",
         }
     }
 }
@@ -46,6 +49,7 @@ pub enum ActivityType {
     ReceiveLike,
     MarkSolution,
     UnlockAchievement,
+    ReceiveKarma,
 }
 
 impl ActivityType {
@@ -59,6 +63,7 @@ impl ActivityType {
             Self::ReceiveLike => "receive_like",
             Self::MarkSolution => "mark_solution",
             Self::UnlockAchievement => "unlock_achievement",
+            Self::ReceiveKarma => "receive_karma",
         }
     }
 }
@@ -173,6 +178,7 @@ impl XpTransaction {
 pub struct UserGamificationProfile {
     pub user_id: Uuid,
     pub total_xp: i64,
+    pub karma: i64,
     pub current_level: i32,
     pub streak_days: i32,
     pub last_activity_at: Option<DateTime<Utc>>,
@@ -273,7 +279,7 @@ pub struct XpConfig {
     pub unlock_achievement: XpActionConfig,
 }
 
-/// Configuration for a single XP-granting action
+// Configuration for a single XP-granting action
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct XpActionConfig {
     pub base_xp: i64,
@@ -281,6 +287,8 @@ pub struct XpActionConfig {
     pub cooldown_seconds: Option<u32>, // None = no cooldown
     pub min_chars: Option<u32>,        // For thread/reply: minimum characters
     pub enabled: bool,
+    /// Karma amount granted (positive or negative)
+    pub karma: i64, // 0 = no karma, positive = good karma, negative = bad karma
 }
 
 impl Default for XpConfig {
@@ -292,6 +300,7 @@ impl Default for XpConfig {
                 cooldown_seconds: None,
                 min_chars: None,
                 enabled: true,
+                karma: 0,
             },
             complete_profile: XpActionConfig {
                 base_xp: 50,
@@ -299,6 +308,7 @@ impl Default for XpConfig {
                 cooldown_seconds: None,
                 min_chars: None,
                 enabled: true,
+                karma: 0,
             },
             daily_login: XpActionConfig {
                 base_xp: 10,
@@ -306,6 +316,7 @@ impl Default for XpConfig {
                 cooldown_seconds: None,
                 min_chars: None,
                 enabled: true,
+                karma: 0,
             },
             create_thread: XpActionConfig {
                 base_xp: 25,
@@ -313,6 +324,7 @@ impl Default for XpConfig {
                 cooldown_seconds: None,
                 min_chars: Some(150),
                 enabled: true,
+                karma: 0,
             },
             reply: XpActionConfig {
                 base_xp: 10,
@@ -320,6 +332,7 @@ impl Default for XpConfig {
                 cooldown_seconds: Some(60),
                 min_chars: None,
                 enabled: true,
+                karma: 1, // Positive karma for quality replies
             },
             receive_like: XpActionConfig {
                 base_xp: 5,
@@ -327,6 +340,7 @@ impl Default for XpConfig {
                 cooldown_seconds: None,
                 min_chars: None,
                 enabled: true,
+                karma: 0,
             },
             mark_solution: XpActionConfig {
                 base_xp: 50,
@@ -334,6 +348,7 @@ impl Default for XpConfig {
                 cooldown_seconds: None,
                 min_chars: None,
                 enabled: true,
+                karma: 0,
             },
             unlock_achievement: XpActionConfig {
                 base_xp: 50,
@@ -341,6 +356,7 @@ impl Default for XpConfig {
                 cooldown_seconds: None,
                 min_chars: None,
                 enabled: true,
+                karma: 0,
             },
         }
     }

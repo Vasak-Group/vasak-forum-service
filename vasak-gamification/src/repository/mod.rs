@@ -18,6 +18,7 @@ pub trait UserGamificationProfileRepository: Send + Sync {
     async fn upsert(&self, profile: &UserGamificationProfile) -> anyhow::Result<()>;
     async fn add_xp(&self, user_id: Uuid, amount: i64) -> anyhow::Result<UserGamificationProfile>;
     async fn set_level(&self, user_id: Uuid, level: i32) -> anyhow::Result<()>;
+    async fn add_karma(&self, user_id: Uuid, amount: i64) -> anyhow::Result<UserGamificationProfile>;
     async fn update_streak(
         &self,
         user_id: Uuid,

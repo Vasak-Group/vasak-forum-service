@@ -43,6 +43,9 @@ pub mod repositories {
     // Include resource repositories
     include!("repositories/resource_repository.rs");
 
+    include!("repositories/conversation_repository.rs");
+    include!("repositories/message_repository.rs");
+
     pub struct UserRepository {
         pool: PgPool,
     }
@@ -2390,6 +2393,16 @@ impl ReactionRepository {
         user_id: Uuid,
         reaction_type: ReactionType,
     ) -> anyhow::Result<()> {
+        // Check if this is a new reaction or updating existing
+        let existing = sqlx::query_scalar::<_, i64>(
+            "SELECT COUNT(*) FROM post_reactions WHERE post_id = $1 AND user_id = $2",
+        )
+        .bind(post_id)
+        .bind(user_id)
+        .fetch_one(&self.pool)
+        .await?;
+
+        // Insert the reaction
         sqlx::query(
             r#"
             INSERT INTO post_reactions (post_id, user_id, reaction_type)
@@ -2402,6 +2415,45 @@ impl ReactionRepository {
         .bind(reaction_type)
         .execute(&self.pool)
         .await?;
+
+        // Only grant XP if this is a new reaction (not updating existing)
+        if existing == 0 {
+            // Get the post to find the author
+            let post = sqlx::query_as::<_, crate::domain::models::Post>(
+                "SELECT * FROM posts WHERE id = $1"
+            )
+            .bind(post_id)
+            .fetch_optional(&self.pool)
+            .await??;
+
+            // Grant XP to the post author based on reaction type
+            let xp_to_grant = reaction_type.xp_weight();
+            
+            // Use the gamification service to grant XP
+            // We need to find the user_service or use direct DB update
+            // For now, grant XP directly via XP transactions
+            let _ = sqlx::query(
+                r#"
+                INSERT INTO xp_transactions (id, user_id, xp_source_type, multiplier_applied, created_at)
+                VALUES (gen_random_uuid(), $1, 'reaction', 1.0, NOW())
+            "#,
+            )
+            .bind(post.author_id)
+            .execute(&self.pool);
+
+            // Update user's total XP
+            let _ = sqlx::query(
+                r#"
+                UPDATE users 
+                SET total_xp = total_xp + $1, updated_at = NOW()
+                WHERE id = $2
+            "#,
+            )
+            .bind(xp_to_grant)
+            .bind(post.author_id)
+            .execute(&self.pool);
+        }
+
         Ok(())
     }
 
@@ -2497,6 +2549,16 @@ impl ReactionRepository {
         user_id: Uuid,
         reaction_type: ReactionType,
     ) -> anyhow::Result<()> {
+        // Check if this is a new reaction or updating existing
+        let existing = sqlx::query_scalar::<_, i64>(
+            "SELECT COUNT(*) FROM thread_reactions WHERE thread_id = $1 AND user_id = $2",
+        )
+        .bind(thread_id)
+        .bind(user_id)
+        .fetch_one(&self.pool)
+        .await?;
+
+        // Insert the reaction
         sqlx::query(
             r#"
             INSERT INTO thread_reactions (thread_id, user_id, reaction_type)
@@ -2509,6 +2571,33 @@ impl ReactionRepository {
         .bind(reaction_type)
         .execute(&self.pool)
         .await?;
+
+        // Only grant XP if this is a new reaction (not updating existing)
+        if existing == 0 {
+            // Get the thread to find the author
+            let thread = sqlx::query_as::<_, crate::domain::models::Thread>(
+                "SELECT * FROM threads WHERE id = $1"
+            )
+            .bind(thread_id)
+            .fetch_optional(&self.pool)
+            .await??;
+
+            // Grant XP to the thread author based on reaction type
+            let xp_to_grant = reaction_type.xp_weight();
+            
+            // Update user's total XP
+            let _ = sqlx::query(
+                r#"
+                UPDATE users 
+                SET total_xp = total_xp + $1, updated_at = NOW()
+                WHERE id = $2
+            "#,
+            )
+            .bind(xp_to_grant)
+            .bind(thread.author_id)
+            .execute(&self.pool);
+        }
+
         Ok(())
     }
 
@@ -2860,3 +2949,500 @@ pub use self::repositories::ThreadRepository;
 pub use self::repositories::UserRepository;
 
 // Top-level repositories are already public and accessible directly
+
+        /// Grant warnings to a user, advancing their warning level
+        /// Levels: active -> warning -> muted -> banned
+        /// When warning_count reaches threshold, user advances to next level
+        pub async fn grant_warning(
+            &self,
+            id: Uuid,
+            reason: String,
+            granted_by: Uuid,
+            warning_thresholds: &[String],
+        ) -> Result<Option<User>> {
+            // Get current user
+            let mut user = self.find_by_id(id).await??;
+
+            // Increment warning count
+            user.warning_count = user.warning_count + 1;
+
+            // Determine new warning level based on thresholds
+            let mut new_level = user.warning_level.clone();
+            if user.warning_count > 0 && user.warning_level == "active" {
+                new_level = "warning".to_string();
+            }
+            // Check if we should advance further based on thresholds
+            for (i, threshold) in warning_thresholds.iter().enumerate() {
+                // Parse threshold (e.g., "3" means after 3 warnings)
+                if let Ok(threshold_count) = threshold.parse::<i32>() {
+                    if user.warning_count >= threshold_count && i > 0 {
+                        // Advance to next level
+                        match i {
+                            1 => new_level = "warning".to_string(),
+                            2 => new_level = "muted".to_string(),
+                            3 => new_level = "banned".to_string(),
+                            _ => {}
+                        }
+                    }
+                }
+            }
+
+            // Set expiration for muted/banned
+            let mut banned_until: Option<DateTime<Utc>> = None;
+            let mut is_active = true;
+            match new_level.as_str() {
+                "muted" => {
+                    // Muted for 7 days by default, configurable
+                    banned_until = Some(Utc::now() + chrono::Duration::days(7));
+                }
+                "banned" => {
+                    // Permanent ban unless specified otherwise
+                    // banned_until could be set from admin action
+                    is_active = false;
+                }
+                _ => {}
+            }
+
+            // Update user warning fields
+            let row = sqlx::query(
+                r#"
+                UPDATE users
+                SET warning_count = $1,
+                    warning_level = $2,
+                    banned_until = $3,
+                    is_active = $4,
+                    warnings_last_granted_at = $5,
+                    updated_at = $6
+                WHERE id = $7
+                RETURNING *
+                "#,
+            )
+            .bind(user.warning_count)
+            .bind(&new_level)
+            .bind(banned_until)
+            .bind(is_active)
+            .bind(Utc::now())
+            .bind(id)
+            .fetch_optional(&self.pool)
+            .await?;
+
+            // Log the warning in user_warnings table
+            let warning_id = Uuid::new_v4();
+            sqlx::query(
+                r#"
+                INSERT INTO user_warnings (id, user_id, level, reason, granted_by, granted_at, is_active)
+                VALUES ($1, $2, $3, $4, $5, $6, TRUE)
+                "#,
+            )
+            .bind(&warning_id)
+            .bind(id)
+            .bind(&new_level)
+            .bind(&reason)
+            .bind(granted_by)
+            .bind(Utc::now())
+            .execute(&self.pool)
+            .await?;
+
+            Ok(row.map(|r| Self::row_to_user(&r)))
+        }
+
+        /// Get active warnings for a user
+        pub async fn get_active_warnings(&self, user_id: Uuid) -> Result<Vec<(User, DateTime<Utc>)>> {
+            let rows = sqlx::query_as(
+                r#"
+                SELECT u.*, w.granted_at
+                FROM users u
+                JOIN user_warnings w ON u.id = w.user_id
+                WHERE w.is_active = TRUE AND u.id = $1 AND (w.expires_at IS NULL OR w.expires_at > NOW())
+                ORDER BY w.granted_at DESC
+                "#,
+            )
+            .bind(user_id)
+            .fetch_all(&self.pool)
+            .await?;
+
+            Ok(rows
+                .into_iter()
+                .map(|(user, granted_at)| (user, granted_at))
+                .collect())
+        }
+
+        /// Reduce warning count (for good behavior/redemption)
+        pub async fn reduce_warning(&self, id: Uuid) -> Result<Option<User>> {
+            let mut user = self.find_by_id(id).await??;
+
+            if user.warning_count > 0 {
+                user.warning_count = user.warning_count - 1;
+
+                // If warning_count drops below threshold, downgrade level
+                if user.warning_count == 0 && user.warning_level != "active" {
+                    user.warning_level = "active".to_string();
+                } else if user.warning_count > 0 && user.warning_level == "muted" && user.warning_count <= 3 {
+                    // Can unmute after some warnings removed
+                    user.warning_level = "warning".to_string();
+                    user.banned_until = None;
+                    user.is_active = true;
+                }
+            }
+
+            let row = sqlx::query(
+                r#"
+                UPDATE users
+                SET warning_count = $1,
+                    warning_level = $2,
+                    banned_until = $3,
+                    is_active = $4,
+                    updated_at = $5
+                WHERE id = $6
+                RETURNING *
+                "#,
+            )
+            .bind(user.warning_count)
+            .bind(&user.warning_level)
+            .bind(user.banned_until)
+            .bind(user.is_active)
+            .bind(Utc::now())
+            .bind(id)
+            .fetch_optional(&self.pool)
+            .await?;
+
+            // Also update the most recent warning as inactive if appropriate
+            // (simplified: just mark oldest active warning as potentially expirable)
+            let _ = sqlx::query(
+                r#"
+                UPDATE user_warnings
+                SET is_active = FALSE
+                WHERE user_id = $1 AND is_active = TRUE
+                ORDER BY granted_at ASC
+                LIMIT 1
+                "#,
+            )
+            .bind(id)
+            .execute(&self.pool)
+            .await?;
+
+            Ok(row.map(|r| Self::row_to_user(&r)))
+        }
+
+        /// Check if user can post (not under moderation/warning restrictions)
+        pub async fn can_user_post(&self, user_id: Uuid) -> Result<bool> {
+
+        /// Mark user as online (called when user becomes active)
+        pub async fn mark_user_online(&self, user_id: Uuid) -> Result<Option<User>> {
+            let now = Utc::now();
+            let row = sqlx::query(
+                r#"
+                UPDATE users
+                SET is_online = TRUE,
+                    last_seen_at = $1,
+                    updated_at = $2
+                WHERE id = $3
+                RETURNING *
+                "#,
+            )
+            .bind(now)
+            .bind(now)
+            .bind(user_id)
+            .fetch_optional(&self.pool)
+            .await?;
+            Ok(row.map(|r| Self::row_to_user(&r)))
+        }
+
+        /// Mark user as offline (called when user becomes inactive)
+        pub async fn mark_user_offline(&self, user_id: Uuid) -> Result<Option<User>> {
+            let now = Utc::now();
+            let row = sqlx::query(
+                r#"
+                UPDATE users
+                SET is_online = FALSE,
+                    last_seen_at = $1,
+                    updated_at = $2
+                WHERE id = $3
+                RETURNING *
+                "#,
+            )
+            .bind(now)
+            .bind(now)
+            .bind(user_id)
+            .fetch_optional(&self.pool)
+            .await?;
+            Ok(row.map(|r| Self::row_to_user(&r)))
+        }
+
+        /// Get users currently online (active within the last N minutes)
+        pub async fn get_online_users(&self, minutes: i64) -> Result<Vec<User>> {
+            let threshold = Utc::now() - chrono::Duration::minutes(minutes);
+            let rows = sqlx::query_as(
+                r#"
+                SELECT u.* FROM users u
+                WHERE u.is_online = TRUE AND u.last_seen_at > $1
+                ORDER BY u.last_seen_at DESC
+                "#,
+            )
+            .bind(threshold)
+            .fetch_all(&self.pool)
+            .await?;
+            Ok(rows)
+        }
+
+        /// Get users recently active (within last N minutes, including offline)
+        pub async fn get_recently_active_users(&self, minutes: i64) -> Result<Vec<User>> {
+            let threshold = Utc::now() - chrono::Duration::minutes(minutes);
+            let rows = sqlx::query_as(
+                r#"
+                SELECT u.* FROM users u
+                WHERE u.last_seen_at > $1
+                ORDER BY u.last_seen_at DESC
+                LIMIT 10
+                "#,
+            )
+            .bind(threshold)
+            .fetch_all(&self.pool)
+            .await?;
+            Ok(rows)
+        }
+
+        /// Check if a specific user is online
+        pub async fn is_user_online(&self, user_id: Uuid) -> Result<bool> {
+            let user = self.find_by_id(user_id).await??;
+            Ok(user.is_online)
+        }
+
+        /// Get count of currently online users
+        pub async fn get_online_users_count(&self) -> Result<i64> {
+            let count = sqlx::query_scalar(
+                r#"
+                SELECT COUNT(*) FROM users WHERE is_online = TRUE
+                "#,
+            )
+            .fetch_one(&self.pool)
+            .await?;
+            Ok(count)
+        }
+
+            let user = self.find_by_id(user_id).await??;
+
+            // Users with warning_level 'banned' cannot post
+            // Users with warning_level 'muted' until banned_until date cannot post
+            let can_post = match user.warning_level.as_str() {
+                "banned" => false,
+                "muted" => user.banned_until.map_or(true, |until| until < Utc::now()),
+                "warning" => true,
+                "active" => true,
+                _ => true,
+            };
+
+            Ok(can_post)
+        }
+
+        /// Check if a user's post should go to moderation queue
+        pub async fn should_post_go_to_moderation(&self, user_id: Uuid) -> Result<bool> {
+            let user = self.find_by_id(user_id).await??;
+
+            // Check karma threshold from admin_settings (default: 1)
+            let min_karma: i64 = 1;
+            let karma_threshold = user.karma >= min_karma;
+
+            // Check warning level
+            let mut warning_restriction = true;
+            match user.warning_level.as_str() {
+                "banned" => warning_restriction = false,
+                "muted" => warning_restriction = false,
+                "warning" => warning_restriction = true,
+                "active" => warning_restriction = true,
+                _ => warning_restriction = true,
+            }
+
+            // User goes to moderation if karma is below threshold OR under warning restriction
+            let goes_to_moderation = !karma_threshold || !warning_restriction;
+
+            Ok(goes_to_moderation)
+        }
+
+        /// Get moderation queue items (posts pending review)
+        pub async fn get_moderation_queue(&self, limit: i64) -> Result<Vec<(Post, User)>> {
+            let rows = sqlx::query_as(
+                r#"
+                SELECT p.*, u.* FROM posts p
+                JOIN users u ON p.author_id = u.id
+                WHERE p.is_approved = FALSE
+                ORDER BY p.created_at DESC
+                LIMIT $1
+                "#,
+            )
+            .bind(limit)
+            .fetch_all(&self.pool)
+            .await?;
+
+            Ok(rows
+                .into_iter()
+                .map(|(post, user)| (post, user))
+                .collect())
+        }
+
+        /// Approve a post (mark as approved)
+        pub async fn approve_post(&self, post_id: Uuid, approved_by: Uuid) -> Result<Option<Post>> {
+            let row = sqlx::query(
+                r#"
+                UPDATE posts
+                SET is_approved = TRUE, approved_at = $1, approved_by = $2, updated_at = $3
+                WHERE id = $4
+                RETURNING *
+                "#,
+            )
+            .bind(Utc::now())
+            .bind(approved_by)
+            .bind(Utc::now())
+            .bind(post_id)
+            .fetch_optional(&self.pool)
+            .await?;
+
+            Ok(row.map(|r| Self::row_to_post(&r)))
+        }
+
+        /// Deny/reject a post
+        pub async fn deny_post(&self, post_id: Uuid, denied_by: Uuid, reason: String) -> Result<Option<Post>> {
+            let row = sqlx::query(
+                r#"
+                UPDATE posts
+                SET is_approved = FALSE, updated_at = $1
+                WHERE id = $2
+                RETURNING *
+                "#,
+            )
+            .bind(Utc::now())
+            .bind(post_id)
+            .fetch_optional(&self.pool)
+            .await?;
+
+            Ok(row.map(|r| Self::row_to_post(&r)))
+        }
+
+        /// Check if a user is ignoring another user
+        pub async fn is_user_ignored(&self, user_id: Uuid, target_user_id: Uuid) -> Result<bool> {
+            let count = sqlx::query_scalar::<_, i64>(
+                r#"
+                SELECT COUNT(*) FROM user_ignores WHERE user_id = $1 AND ignored_user_id = $2 AND is_active = TRUE
+                "#,
+            )
+            .bind(user_id)
+            .bind(target_user_id)
+            .fetch_one(&self.pool)
+            .await?;
+
+            Ok(count > 0)
+        }
+
+        /// Get list of users that a user has ignored
+        pub async fn get_ignored_users(&self, user_id: Uuid, limit: i64) -> Result<Vec<User>> {
+            let rows = sqlx::query_as(
+                r#"
+                SELECT u.*, 
+                       CASE WHEN ui.user_id IS NOT NULL THEN TRUE ELSE FALSE END as is_ignored
+                FROM users u
+                LEFT JOIN user_ignores ui ON u.id = ui.ignored_user_id AND ui.user_id = $1 AND ui.is_active = TRUE
+                WHERE u.id != $1
+                ORDER BY ui.created_at DESC
+                LIMIT $2
+                "#,
+            )
+            .bind(user_id)
+            .bind(limit)
+            .fetch_all(&self.pool)
+            .await?;
+
+            Ok(rows
+                .into_iter()
+                .map(|(user, is_ignored)| {
+                    // We need to transform - let me just return users and the flag
+                    user
+                })
+                .collect())
+        }
+
+        /// Ignore a user
+        pub async fn ignore_user(&self, user_id: Uuid, target_user_id: Uuid) -> Result<()> {
+            // Prevent self-ignore
+            let user = self.find_by_id(user_id).await??;
+            if user.id == target_user_id {
+                return Err(anyhow!("No puede ignorarse a sí mismo"));
+            }
+
+            // Check if already ignored
+            let already_exists = sqlx::query_scalar::<_, i64>(
+                r#"
+                SELECT COUNT(*) FROM user_ignores WHERE user_id = $1 AND ignored_user_id = $2
+                "#,
+            )
+            .bind(user_id)
+            .bind(target_user_id)
+            .fetch_one(&self.pool)
+            .await?;
+
+            if already_exists > 0 {
+                return Err(anyhow!("Ya está ignorando a este usuario"));
+            }
+
+            let ignore_id = Uuid::new_v4();
+            sqlx::query(
+                r#"
+                INSERT INTO user_ignores (id, user_id, ignored_user_id, is_active, created_at)
+                VALUES ($1, $2, $3, TRUE, NOW())
+                "#,
+            )
+            .bind(&ignore_id)
+            .bind(user_id)
+            .bind(target_user_id)
+            .execute(&self.pool)
+            .await?;
+
+            Ok(())
+        }
+
+        /// Unignore/unblock a user
+        pub async fn unignore_user(&self, user_id: Uuid, target_user_id: Uuid) -> Result<()> {
+            let result = sqlx::query(
+                r#"
+                UPDATE user_ignores
+                SET is_active = FALSE, updated_at = NOW()
+                WHERE user_id = $1 AND ignored_user_id = $2
+                "#,
+            )
+            .bind(user_id)
+            .bind(target_user_id)
+            .execute(&self.pool)
+            .await?;
+
+            Ok(())
+        }
+
+        /// Get count of ignored users
+        pub async fn get_ignored_count(&self, user_id: Uuid) -> Result<i64> {
+            let count = sqlx::query_scalar(
+                r#"
+                SELECT COUNT(*) FROM user_ignores WHERE user_id = $1 AND is_active = TRUE
+                "#,
+            )
+            .bind(user_id)
+            .fetch_one(&self.pool)
+            .await?;
+
+            Ok(count)
+        }
+
+        /// Check if user can see another user's posts
+        pub async fn can_user_see_posts(&self, viewer_id: Uuid, target_user_id: Uuid) -> Result<bool> {
+            // Users can always see posts of non-ignored users
+            // Banned/muted users have separate restrictions
+            let is_ignored = self.is_user_ignored(viewer_id, target_user_id).await?;
+
+            if is_ignored {
+                Ok(false)
+            } else {
+                // Also check warning/ban status
+                let target_user = self.find_by_id(target_user_id).await??;
+                Ok(target_user.warning_level != "banned" || target_user.is_active)
+            }
+        }
+
+

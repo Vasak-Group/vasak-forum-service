@@ -703,3 +703,45 @@ async fn test_post_model_serialization() {
     assert_eq!(json["up_votes"], 0);
     assert_eq!(json["down_votes"], 0);
 }
+#[tokio::test]
+async fn test_conversation_model_creation() {
+    use vasak_forum_service::domain::models::Conversation;
+    use chrono::Utc;
+
+    let now = Utc::now();
+    let conversation = Conversation {
+        id: Uuid::new_v4(),
+        subject: Some("Test PM Conversation".to_string()),
+        is_active: true,
+        last_message_at: None,
+        created_at: now,
+        updated_at: now,
+    };
+
+    let json = serde_json::to_value(&conversation).unwrap();
+    assert_eq!(json["subject"], "Test PM Conversation");
+    assert_eq!(json["is_active"], true);
+    assert_eq!(json["last_message_at"], serde_json::Value::Null);
+}
+
+#[tokio::test]
+async fn test_message_model_creation() {
+    use vasak_forum_service::domain::models::Message;
+    use chrono::Utc;
+
+    let now = Utc::now();
+    let message = Message {
+        id: Uuid::new_v4(),
+        conversation_id: Uuid::new_v4(),
+        sender_id: Uuid::new_v4(),
+        recipient_id: Uuid::new_v4(),
+        content: "Test PM content".to_string(),
+        is_read: false,
+        created_at: now,
+        updated_at: now,
+    };
+
+    let json = serde_json::to_value(&message).unwrap();
+    assert_eq!(json["content"], "Test PM content");
+    assert_eq!(json["is_read"], false);
+}

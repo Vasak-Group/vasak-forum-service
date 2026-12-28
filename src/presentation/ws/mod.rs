@@ -74,6 +74,11 @@ pub enum ServerMessage {
         user_id: Uuid,
         is_watching: bool,
     },
+    // User online/offline status
+    UserOnline {
+        user_id: Uuid,
+        is_online: bool,
+    },
     // Pong response
     Pong,
     // Error message
@@ -93,6 +98,8 @@ pub struct WsConnectionManager {
     user_channels: Arc<Mutex<HashMap<Uuid, broadcast::Sender<ServerMessage>>>>,
     /// Thread subscription channels
     thread_channels: Arc<Mutex<HashMap<Uuid, broadcast::Sender<ServerMessage>>>>,
+    /// Set of currently online user IDs
+    online_users: Arc<Mutex<HashSet<Uuid>>>,
 }
 
 impl WsConnectionManager {
@@ -100,6 +107,7 @@ impl WsConnectionManager {
         Self {
             user_channels: Arc::new(Mutex::new(HashMap::new())),
             thread_channels: Arc::new(Mutex::new(HashMap::new())),
+            online_users: Arc::new(Mutex::new(HashSet::new())),
         }
     }
 
@@ -119,6 +127,59 @@ impl WsConnectionManager {
             .entry(thread_id)
             .or_insert_with(|| broadcast::channel(100).0)
             .clone()
+    }
+
+
+
+    /// Mark user as online and broadcast to all connections
+    pub async fn mark_user_online(&self, user_id: Uuid) {
+        let mut online = self.online_users.lock().await;
+        online.insert(user_id);
+
+        let mut message = ServerMessage::UserOnline {
+            user_id,
+            is_online: true,
+        };
+
+        // Broadcast to all connections (including the user themselves)
+        let mut broadcast_online = self.online_users.lock().await;
+        for uid in &*online {
+            if let Some(sender) = self.user_channels.lock().await.get(uid) {
+                let _ = sender.send(ServerMessage::UserOnline {
+                    user_id,
+                    is_online: true,
+                }).await;
+            }
+        }
+
+        // Also notify via their personal channel
+        if let Some(sender) = self.user_channels.lock().await.get(&user_id) {
+            let _ = sender.send(message.clone()).await;
+        }
+    }
+
+    /// Mark user as offline and broadcast to all connections
+    pub async fn mark_user_offline(&self, user_id: Uuid) {
+        let mut online = self.online_users.lock().await;
+        online.remove(&user_id);
+
+        let message = ServerMessage::UserOnline {
+            user_id,
+            is_online: false,
+        };
+
+        // Broadcast offline status to all connections
+        let mut broadcast_offline = self.online_users.lock().await;
+        for uid in &*online {
+            if let Some(sender) = self.user_channels.lock().await.get(uid) {
+                let _ = sender.send(message.clone()).await;
+            }
+        }
+    }
+
+    /// Get current online users count
+    pub async fn get_online_count(&self) -> usize {
+        self.online_users.lock().await.len()
     }
 
     /// Broadcast to a specific user
@@ -224,6 +285,9 @@ async fn ws_handler(
 
 /// Handle individual WebSocket connection
 async fn handle_ws_connection(socket: WebSocket, user_id: Uuid, manager: Arc<WsConnectionManager>) {
+    // Mark user as online when connecting
+    manager.mark_user_online(user_id).await;
+
     let (conn, mut outbound_rx) = WsConnection::new(user_id, manager.clone()).await;
     let conn = Arc::new(conn);
 
@@ -307,6 +371,9 @@ async fn handle_ws_connection(socket: WebSocket, user_id: Uuid, manager: Arc<WsC
     }
 
     info!("WebSocket connection closed for user {}", user_id);
+
+    // Mark user as offline when disconnecting
+    manager.mark_user_offline(user_id).await;
 }
 
 /// Handle incoming client messages

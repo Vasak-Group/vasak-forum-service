@@ -107,6 +107,16 @@ pub enum ReactionType {
     Useful,
     Funny,
     Disagree,
+    Celebrate,
+    Fire,
+    ThumbsUp,
+    ThumbsDown,
+    Surprised,
+    Laughing,
+    Heart,
+    Star,
+    Idea,
+    Question,
 }
 
 impl ReactionType {
@@ -117,6 +127,16 @@ impl ReactionType {
             Self::Useful => "useful",
             Self::Funny => "funny",
             Self::Disagree => "disagree",
+            Self::Celebrate => "celebrate",
+            Self::Fire => "fire",
+            Self::ThumbsUp => "thumbs_up",
+            Self::ThumbsDown => "thumbs_down",
+            Self::Surprised => "surprised",
+            Self::Laughing => "laughing",
+            Self::Heart => "heart",
+            Self::Star => "star",
+            Self::Idea => "idea",
+            Self::Question => "question",
         }
     }
 
@@ -127,6 +147,16 @@ impl ReactionType {
             Self::Useful => 5,
             Self::Funny => 1,
             Self::Disagree => 0,
+            Self::Celebrate => 3,
+            Self::Fire => 2,
+            Self::ThumbsUp => 1,
+            Self::ThumbsDown => 0,
+            Self::Surprised => 2,
+            Self::Laughing => 3,
+            Self::Heart => 5,
+            Self::Star => 2,
+            Self::Idea => 3,
+            Self::Question => 1,
         }
     }
 }
@@ -315,6 +345,38 @@ pub struct UserWatch {
     pub id: Uuid,
     pub watcher_id: Uuid,
     pub watched_id: Uuid,
+    pub created_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, FromRow, ToSchema)]
+pub struct Conversation {
+    pub id: Uuid,
+    pub subject: Option<String>,
+    pub is_active: bool,
+    pub last_message_at: Option<DateTime<Utc>>,
+    pub created_at: DateTime<Utc>,
+    pub updated_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, FromRow, ToSchema)]
+pub struct Message {
+    pub id: Uuid,
+    pub conversation_id: Uuid,
+    pub sender_id: Uuid,
+    pub recipient_id: Uuid,
+    pub content: String,
+    pub is_read: bool,
+    pub created_at: DateTime<Utc>,
+    pub updated_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, FromRow, ToSchema)]
+pub struct ConversationParticipant {
+    pub id: Uuid,
+    pub conversation_id: Uuid,
+    pub user_id: Uuid,
+    pub role: UserRole,
+    pub is_muted: bool,
     pub created_at: DateTime<Utc>,
 }
 
@@ -942,7 +1004,52 @@ pub struct BanUserRequest {
 
 /// Unban/unsuspend user request
 #[derive(Debug, Deserialize, Validate, ToSchema)]
-pub struct UnbanUserRequest {
+pub struct UnbanUserRequest 
+
+/// Request for granting a warning to a user
+#[derive(Debug, Deserialize, Validate, ToSchema)]
+pub struct GrantWarningRequest {
+    #[validate(length(min = 1, max = 500, message = "Reason must be 1-500 characters"))]
+    pub reason: String,
+    /// Warning thresholds that trigger level changes [warning_level, count, ...]
+    /// Example: ["warning", "3", "muted", "7"] means: after 3 warnings -> warning level, after 7 -> muted
+    pub thresholds: Vec<String>,
+}
+
+/// Response with warning summary
+#[derive(Debug, Serialize, ToSchema)]
+pub struct WarningResponse {
+    pub user_id: Uuid,
+    pub username: String,
+    pub warning_level: String,
+    pub warning_count: i32,
+    pub banned_until: Option<DateTime<Utc>>,
+    pub is_banned: bool,
+    pub can_post: bool,
+}
+
+/// Summary of a single warning
+#[derive(Debug, Serialize, ToSchema)]
+pub struct UserWarningSummary {
+    pub id: Uuid,
+    pub level: String,
+    pub reason: String,
+    pub granted_at: DateTime<Utc>,
+    pub expires_at: Option<DateTime<Utc>>,
+    pub granted_by_username: Option<String>,
+}
+
+/// Warning system summary for a user
+#[derive(Debug, Serialize, ToSchema)]
+pub struct UserWarningSummaryDTO {
+    pub user: UserProfile,
+    pub warning_level: String,
+    pub warning_count: i32,
+    pub can_post: bool,
+    pub active_warnings: Vec<UserWarningSummary>,
+    pub days_until_can_post: Option<i64>,
+}
+{
     #[validate(length(max = 500, message = "Reason must be at most 500 characters"))]
     pub reason: Option<String>,
 }

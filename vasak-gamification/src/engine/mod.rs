@@ -35,6 +35,15 @@ pub trait GamificationEngine: Send + Sync {
         admin_id: Uuid,
     ) -> Result<ActivityResult>;
 
+    /// Manually grant karma (admin action)
+    async fn grant_karma(
+        &self,
+        user_id: Uuid,
+        amount: i64,
+        reason: String,
+        admin_id: Uuid,
+    ) -> Result<ActivityResult>;
+
     /// Get user's current ranks and XP info for display
     async fn get_user_ranks(&self, user_id: Uuid) -> Result<UserRanksDisplay>;
 
@@ -100,6 +109,7 @@ impl GamificationEngineImpl {
             let profile = UserGamificationProfile {
                 user_id,
                 total_xp: 0,
+                karma: 0,
                 current_level: 1,
                 streak_days: 0,
                 last_activity_at: None,
@@ -241,6 +251,43 @@ impl GamificationEngineImpl {
             xp_gained: final_xp,
             level_up,
             new_achievements,
+            streak_updated: false,
+        })
+    }
+
+    async fn process_karma_gain(
+        &self,
+        user_id: Uuid,
+        base_karma: i64,
+        source_type: XpSourceType,
+        activity_type: Option<crate::domain::ActivityType>,
+        reference_id: Option<Uuid>,
+        reason: String,
+        created_by: Option<Uuid>,
+        multiplier: f64,
+    ) -> Result<ActivityResult> {
+        let final_karma = (base_karma as f64 * multiplier).round() as i64;
+
+        // Record transaction
+        self.record_transaction(
+            user_id,
+            final_karma,
+            source_type,
+            activity_type,
+            reference_id,
+            reason,
+            created_by,
+            multiplier,
+        )
+        .await?;
+
+        // Update user profile - add karma (no level up from karma alone)
+        let _profile = self.store.add_karma(user_id, final_karma).await?;
+
+        Ok(ActivityResult {
+            xp_gained: 0,
+            level_up: None,
+            new_achievements: vec![],
             streak_updated: false,
         })
     }
@@ -616,6 +663,30 @@ impl GamificationEngine for GamificationEngineImpl {
                     .await;
             }
 
+            GamificationEvent::AdminKarmaGranted {
+                user_id,
+                amount,
+                reason,
+                admin_id,
+                ..
+            } => {
+                let multiplier = self
+                    .calculate_multiplier(user_id, crate::domain::ActivityType::Reply, now)
+                    .await?;
+                return self
+                    .process_karma_gain(
+                        user_id,
+                        amount,
+                        XpSourceType::Karma,
+                        None,
+                        None,
+                        reason,
+                        Some(admin_id),
+                        multiplier,
+                    )
+                    .await;
+            }
+
             GamificationEvent::AchievementUnlocked { .. } | GamificationEvent::LevelUp { .. } => {
                 // Engine-internal events, not processed again
             }
@@ -643,6 +714,29 @@ impl GamificationEngine for GamificationEngineImpl {
             user_id,
             amount,
             XpSourceType::AdminGrant,
+            None,
+            None,
+            reason,
+            Some(admin_id),
+            multiplier,
+        )
+        .await
+    }
+
+    async fn grant_karma(
+        &self,
+        user_id: Uuid,
+        amount: i64,
+        reason: String,
+        admin_id: Uuid,
+    ) -> Result<ActivityResult> {
+        let multiplier = self
+            .calculate_multiplier(user_id, crate::domain::ActivityType::Reply, Utc::now())
+            .await?;
+        self.process_karma_gain(
+            user_id,
+            amount,
+            XpSourceType::Karma,
             None,
             None,
             reason,
@@ -689,6 +783,7 @@ impl GamificationEngine for GamificationEngineImpl {
         let profile = UserGamificationProfile {
             user_id,
             total_xp: total,
+            karma: 0,
             current_level: level,
             streak_days: 0,
             last_activity_at: None,

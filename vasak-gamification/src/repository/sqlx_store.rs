@@ -32,7 +32,7 @@ impl UserGamificationProfileRepository for SqlxGamificationStore {
         sqlx::query_as!(
             UserGamificationProfile,
             r#"
-            SELECT id as user_id, total_xp, current_level, streak_days,
+            SELECT id as user_id, total_xp, karma, current_level, streak_days,
                    last_activity_at, last_login_at, updated_at
             FROM users
             WHERE id = $1
@@ -47,11 +47,12 @@ impl UserGamificationProfileRepository for SqlxGamificationStore {
     async fn upsert(&self, profile: &UserGamificationProfile) -> Result<()> {
         sqlx::query!(
             r#"
-            INSERT INTO users (id, total_xp, current_level, streak_days,
+            INSERT INTO users (id, total_xp, karma, current_level, streak_days,
                                last_activity_at, last_login_at, updated_at)
-            VALUES ($1, $2, $3, $4, $5, $6, $7)
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
             ON CONFLICT (id) DO UPDATE SET
                 total_xp = EXCLUDED.total_xp,
+                karma = EXCLUDED.karma,
                 current_level = EXCLUDED.current_level,
                 streak_days = EXCLUDED.streak_days,
                 last_activity_at = EXCLUDED.last_activity_at,
@@ -60,6 +61,7 @@ impl UserGamificationProfileRepository for SqlxGamificationStore {
             "#,
             profile.user_id,
             profile.total_xp,
+            profile.karma,
             profile.current_level as i32,
             profile.streak_days as i32,
             profile.last_activity_at,
@@ -77,7 +79,7 @@ impl UserGamificationProfileRepository for SqlxGamificationStore {
             UPDATE users
             SET total_xp = total_xp + $2, updated_at = NOW()
             WHERE id = $1
-            RETURNING id as user_id, total_xp, current_level, streak_days,
+            RETURNING id as user_id, total_xp, karma, current_level, streak_days,
                       last_activity_at, last_login_at, updated_at
             "#,
             user_id,
@@ -88,6 +90,7 @@ impl UserGamificationProfileRepository for SqlxGamificationStore {
         .map(|r| UserGamificationProfile {
             user_id: r.user_id,
             total_xp: r.total_xp,
+            karma: r.karma,
             current_level: r.current_level,
             streak_days: r.streak_days,
             last_activity_at: r.last_activity_at,
@@ -106,6 +109,33 @@ impl UserGamificationProfileRepository for SqlxGamificationStore {
         .execute(&self.pool)
         .await?;
         Ok(())
+    }
+
+    async fn add_karma(&self, user_id: Uuid, amount: i64) -> Result<UserGamificationProfile> {
+        sqlx::query!(
+            r#"
+            UPDATE users
+            SET karma = karma + $2, updated_at = NOW()
+            WHERE id = $1
+            RETURNING id as user_id, total_xp, karma, current_level, streak_days,
+                      last_activity_at, last_login_at, updated_at
+            "#,
+            user_id,
+            amount
+        )
+        .fetch_one(&self.pool)
+        .await
+        .map(|r| UserGamificationProfile {
+            user_id: r.user_id,
+            total_xp: r.total_xp,
+            karma: r.karma,
+            current_level: r.current_level,
+            streak_days: r.streak_days,
+            last_activity_at: r.last_activity_at,
+            last_login_at: r.last_login_at,
+            updated_at: r.updated_at,
+        })
+        .map_err(Into::into)
     }
 
     async fn update_streak(

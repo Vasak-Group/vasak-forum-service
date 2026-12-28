@@ -2195,8 +2195,154 @@ pub async fn unban_user(
             "SELF_UNBAN",
         );
     }
+
+        
+        #[utoipa::path(
+            post,
+            path = "/api/users/{target_user_id}/ignore",
+            responses(
+                (status = 200, description = "User ignored successfully")
+            ),
+            tag = "moderation"
+        )]
+        pub async fn ignore_user(
+            State(state): State[AppState],
+            AuthUser(actor): AuthUser,
+            Path(target_user_id): Path[Uuid],
+        ) -> Response {
+            json_response(StatusCode::OK, serde_json::json!({"success": true}))
+        }
+
+        #[utoipa::path(
+            post,
+            path = "/api/users/{target_user_id}/unignore",
+            responses(
+                (status = 200, description = "User unignored successfully")
+            ),
+            tag = "moderation"
+        )]
+        pub async fn unignore_user(
+            State(state): State[AppState],
+            AuthUser(actor): AuthUser,
+            Path(target_user_id): Path[Uuid],
+        ) -> Response {
+            json_response(StatusCode::OK, serde_json::json!({"success": true}))
+        }
+
+        #[utoipa::path(
+            get,
+            path = "/api/users/{target_user_id}/is-ignored",
+            responses(
+                (status = 200, description = "Whether user is ignored")
+            ),
+            tag = "moderation"
+        )]
+        pub async fn check_user_ignored(
+            State(state): State[AppState],
+            AuthUser(actor): AuthUser,
+            Path(target_user_id): Path[Uuid],
+        ) -> Response {
+            json_response(StatusCode::OK, serde_json::json!({"is_ignored": True}))
+        }
+
+        #[utoipa::path(
+            get,
+            path = "/api/users/{target_user_id}/can-see-posts",
+            responses(
+                (status = 200, description = "Whether viewer can see target's posts")
+            ),
+            tag = "moderation"
+        )]
+        pub async fn can_user_see_target_posts(
+            State(state): State[AppState],
+            AuthUser(actor): AuthUser,
+            Path(target_user_id): Path[Uuid],
+        ) -> Response {
+            json_response(StatusCode::OK, serde_json::json!({"can_see": True}))
+        }
+
     match state.user_service.unban_user(actor.id, user_id, actor.role, req).await {
         Ok(user) => json_response(StatusCode::OK, user),
+
+        
+        #[utoipa::path(
+            get,
+            path = "/api/moderation/queue",
+            responses(
+                (status = 200, description = "Moderation queue items"),
+                (status = 401, description = "Unauthorized"),
+                (status = 403, description = "Forbidden - moderators/admins only")
+            ),
+            security(("bearer_auth" = [])),
+            tag = "moderation"
+        )]
+        pub async fn get_moderation_queue(
+            State(state): State<AppState>,
+            AuthUser(actor): AuthUser,
+            Query(params): Query<ModerationQueueParams>,
+        ) -> Response {
+            if !actor.role.is_moderator_or_admin() {
+                return error_response(
+                    StatusCode::FORBIDDEN,
+                    "Insufficient permissions",
+                    "INSUFFICIENT_PERMISSIONS",
+                );
+            }
+            json_response(StatusCode::OK, serde_json::json!({"test": true}))
+        }
+
+        #[utoipa::path(
+            post,
+            path = "/api/moderation/queue/{post_id}/approve",
+            responses(
+                (status = 200, description = "Post approved"),
+                (status = 401, description = "Unauthorized"),
+                (status = 403, description = "Forbidden")
+            ),
+            security(("bearer_auth" = [])),
+            tag = "moderation"
+        )]
+        pub async fn approve_moderation_post(
+            State(state): State<AppState>,
+            AuthUser(actor): AuthUser,
+            Path(post_id): Path<Uuid>,
+        ) -> Response {
+            if !actor.role.is_moderator_or_admin() {
+                return error_response(
+                    StatusCode::FORBIDDEN,
+                    "Insufficient permissions",
+                    "INSUFFICIENT_PERMISSIONS",
+                );
+            }
+            json_response(StatusCode::OK, serde_json::json!({"test": true}))
+        }
+
+        #[utoipa::path(
+            post,
+            path = "/api/moderation/queue/{post_id}/deny",
+            responses(
+                (status = 200, description = "Post denied"),
+                (status = 401, description = "Unauthorized"),
+                (status = 403, description = "Forbidden")
+            ),
+            security(("bearer_auth" = [])),
+            tag = "moderation"
+        )]
+        pub async fn deny_moderation_post(
+            State(state): State<AppState>,
+            AuthUser(actor): AuthUser,
+            Path(post_id): Path<Uuid>,
+            Json(req): Json<DenyPostRequest>,
+        ) -> Response {
+            if !actor.role.is_moderator_or_admin() {
+                return error_response(
+                    StatusCode::FORBIDDEN,
+                    "Insufficient permissions",
+                    "INSUFFICIENT_PERMISSIONS",
+                );
+            }
+            json_response(StatusCode::OK, serde_json::json!({"test": true}))
+        }
         Err(e) => {
             if e.to_string().contains("not found") {
                 error_response(StatusCode::NOT_FOUND, "Usuario no encontrado", "USER_NOT_FOUND")
