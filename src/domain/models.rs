@@ -1125,6 +1125,30 @@ pub struct UpdateModerationNoteRequest {
     pub is_private: Option<bool>,
 }
 
+/// Block relationship between two users
+#[derive(Debug, Clone, Serialize, Deserialize, FromRow, ToSchema)]
+pub struct Block {
+    pub id: Uuid,
+    pub blocker_id: Uuid,
+    pub blocked_id: Uuid,
+    pub created_at: DateTime<Utc>,
+}
+
+/// Create block request
+#[derive(Debug, Deserialize, Validate, ToSchema)]
+pub struct CreateBlockRequest {
+    #[validate(length(max = 500, message = "Reason must be at most 500 characters"))]
+    pub reason: Option<String>,
+}
+
+/// Block status check result
+#[derive(Debug, Serialize, ToSchema)]
+pub struct BlockStatus {
+    pub is_blocked: bool,
+    pub blocked_by: Option<String>,
+    pub block_created_at: Option<String>,
+}
+
 /// Moderation log list params for admin views
 #[derive(Debug, Deserialize, Validate, ToSchema)]
 pub struct ModerationLogParams {

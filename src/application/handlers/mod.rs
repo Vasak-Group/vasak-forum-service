@@ -2246,6 +2246,64 @@ pub async fn unban_user(
         }
 
         #[utoipa::path(
+            post,
+            path = "/api/users/{target_user_id}/ignore",
+            responses(
+                (status = 201, description = "User ignored successfully"),
+                (status = 400, description = "Cannot ignore self or already ignored"),
+                (status = 401, description = "Unauthorized"),
+                (status = 403, description = "Forbidden - moderators/admins only")
+            ),
+            tag = "moderation"
+        )]
+        pub async fn ignore_user(
+            State(state): State[AppState],
+            AuthUser(user): AuthUser,
+            Path(target_user_id): Path[Uuid],
+        ) -> Response {
+            if let Err(e) = state.user_service.ignore_user(user.id, target_user_id).await {
+                let msg = e.to_string();
+                if msg.contains("No puede ignorarse") {
+                    error_response(StatusCode::BAD_REQUEST, msg, "CANNOT_IGNORE_SELF")
+                } else if msg.contains("Ya está ignorando") {
+                    error_response(StatusCode::CONFLICT, msg, "ALREADY_IGNORED")
+                } else {
+                    error_response(StatusCode::INTERNAL_SERVER_ERROR, msg, "IGNORE_FAILED")
+                }
+            } else {
+                json_response(StatusCode::CREATED, serde_json::json!({"status": "ignored"}))
+            }
+        }
+
+        #[utoipa::path(
+            delete,
+            path = "/api/users/{target_user_id}/ignore",
+            responses(
+                (status = 200, description = "User unignored successfully"),
+                (status = 400, description = "Cannot unignore self"),
+                (status = 401, description = "Unauthorized"),
+                (status = 403, description = "Forbidden - moderators/admins only")
+            ),
+            tag = "moderation"
+        )]
+        pub async fn unignore_user(
+            State(state): State[AppState],
+            AuthUser(user): AuthUser,
+            Path(target_user_id): Path[Uuid],
+        ) -> Response {
+            if let Err(e) = state.user_service.unignore_user(user.id, target_user_id).await {
+                let msg = e.to_string();
+                if msg.contains("No puede ignorarse") {
+                    error_response(StatusCode::BAD_REQUEST, msg, "CANNOT_IGNORE_SELF")
+                } else {
+                    error_response(StatusCode::INTERNAL_SERVER_ERROR, msg, "UNIGNORE_FAILED")
+                }
+            } else {
+                json_response(StatusCode::OK, serde_json::json!({"status": "unignored"}))
+            }
+        }
+
+        #[utoipa::path(
             get,
             path = "/api/users/{target_user_id}/can-see-posts",
             responses(

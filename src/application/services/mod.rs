@@ -366,6 +366,31 @@ impl UserService {
     pub async fn delete_user_note(&self, note_id: Uuid) -> Result<()> {
         self.user_repo.delete_user_note(note_id).await
     }
+
+    /// Ignore a user (block them)
+    pub async fn ignore_user(&self, user_id: Uuid, target_user_id: Uuid) -> Result<()> {
+        self.user_repo.ignore_user(user_id, target_user_id).await
+    }
+
+    /// Unignore/unblock a user
+    pub async fn unignore_user(&self, user_id: Uuid, target_user_id: Uuid) -> Result<()> {
+        self.user_repo.unignore_user(user_id, target_user_id).await
+    }
+
+    /// Check if a user is ignoring another user
+    pub async fn is_user_ignored(&self, user_id: Uuid, target_user_id: Uuid) -> Result<bool> {
+        self.user_repo.is_user_ignored(user_id, target_user_id).await
+    }
+
+    /// Get count of ignored users for a user
+    pub async fn get_ignored_count(&self, user_id: Uuid) -> Result<i64> {
+        self.user_repo.get_ignored_count(user_id).await
+    }
+
+    /// Check if viewer can see target user's posts
+    pub async fn can_user_see_posts(&self, viewer_id: Uuid, target_user_id: Uuid) -> Result<bool> {
+        self.user_repo.can_user_see_posts(viewer_id, target_user_id).await
+    }
 }
 
 pub fn authorize_admin_change(
