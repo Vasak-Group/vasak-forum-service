@@ -1465,6 +1465,97 @@ pub async fn delete_post(
             ))
         }
     }
+)
+
+#[utoipa::path(
+    post,
+    path = "/api/messages/conversations",
+    responses(
+        (status = 200, description = "List user's conversations"),
+        (status = 401, description = "Unauthorized"),
+    ),
+    tag = "messages"
+)]
+pub async fn list_conversations(
+    State(state): State[AppState],
+    AuthUser(user): AuthUser,
+) -> Response {
+    match state.user_service.get_conversations(user.id, 50).await {
+        Ok(conversations) => json_response(StatusCode::OK, serde_json::json!(conversations)),
+        Err(e) => server_error(e)
+    }
+}
+
+#[utoipa::path(
+    post,
+    path = "/api/messages/conversations",
+    responses(
+        (status = 201, description = "Conversation created"),
+        (status = 400, description = "Cannot create conversation with self"),
+        (status = 401, description = "Unauthorized"),
+    ),
+    tag = "messages"
+)]
+pub async fn create_conversation(
+    State(state): State[AppState],
+    AuthUser(user): AuthUser,
+    Json(req): Json<serde_json::Value>,
+) -> Response {
+    let other_user_id = req.get("other_user_id").and_then(|v| v.as_str())
+        .ok_or("other_user_id required")?
+        .parse::<Uuid>()
+        .map_err(|_| "invalid other_user_id")?;
+    
+    match state.user_service.create_conversation(user.id, other_user_id).await {
+        Ok(conversation) => json_response(StatusCode::CREATED, serde_json::json!(conversation)),
+        Err(e) => {
+            let msg = e.to_string();
+            if msg.contains("Cannot create conversation with yourself") {
+                error_response(StatusCode::BAD_REQUEST, msg, "CANNOT_CREATE_WITH_SELF")
+            } else {
+                error_response(StatusCode::INTERNAL_SERVER_ERROR, msg, "CREATE_FAILED")
+            }
+        }
+    }
+}
+
+#[utoipa::path(
+    post,
+    path = "/api/messages/{conversation_id}/messages",
+    responses(
+        (status = 201, description = "Message sent"),
+        (status = 400, description = "Invalid conversation or message"),
+        (status = 401, description = "Unauthorized"),
+        (status = 404, description = "Conversation not found"),
+    ),
+    tag = "messages"
+)]
+pub async fn send_message(
+    State(state): State[AppState],
+    AuthUser(user): AuthUser,
+    Path(conversation_id): Path[Uuid],
+    Json(req): Json<serde_json::Value>,
+) -> Response {
+    let content = req.get("content").and_then(|v| v.as_str())
+        .ok_or("content required")?
+        .to_string();
+    
+    // Determine recipient - the other participant in the conversation
+    let other_user_id = // ... would need to look up conversation participants
+    
+    match state.user_service.create_message(conversation_id, user.id, other_user_id, content).await {
+        Ok(message) => json_response(StatusCode::CREATED, serde_json::json!(message)),
+        Err(e) => {
+            let msg = e.to_string();
+            if msg.contains("Cannot create conversation with yourself") {
+                error_response(StatusCode::BAD_REQUEST, msg, "CANNOT_CREATE_WITH_SELF")
+            } else if msg.contains("not found") {
+                error_response(StatusCode::NOT_FOUND, msg, "CONVERSATION_NOT_FOUND")
+            } else {
+                error_response(StatusCode::INTERNAL_SERVER_ERROR, msg, "SEND_FAILED")
+            }
+        }
+    }
 }
 
 // Admin handlers

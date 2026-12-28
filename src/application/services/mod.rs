@@ -1208,6 +1208,46 @@ impl PostService {
 
         self.post_repo.delete(id, post.post.thread_id).await
     }
+
+    /// Create a new conversation between two users
+    pub async fn create_conversation(&self, user_id: Uuid, other_user_id: Uuid) -> Result<Conversation> {
+        self.user_repo.create_conversation(user_id, other_user_id).await
+    }
+
+    /// Get conversations for a user
+    pub async fn get_conversations(&self, user_id: Uuid, limit: i64) -> Result<Vec<ConversationWithParticipants>> {
+        self.user_repo.get_conversations(user_id, limit).await
+    }
+
+    /// Add participant to conversation
+    pub async fn add_participant(&self, conversation_id: Uuid, user_id: Uuid, role: UserRole) -> Result<()> {
+        self.user_repo.add_participant(conversation_id, user_id, role).await
+    }
+
+    /// Remove participant from conversation
+    pub async fn remove_participant(&self, conversation_id: Uuid, user_id: Uuid) -> Result<()> {
+        self.user_repo.remove_participant(conversation_id, user_id).await
+    }
+
+    /// Create a new message in a conversation
+    pub async fn create_message(&self, conversation_id: Uuid, sender_id: Uuid, recipient_id: Uuid, content: &str) -> Result<Message> {
+        self.user_repo.create_message(conversation_id, sender_id, recipient_id, content).await
+    }
+
+    /// Get unread messages count for a user
+    pub async fn get_unread_messages_count(&self, user_id: Uuid, conversation_id: Uuid) -> Result<i64> {
+        self.user_repo.get_unread_messages_count(user_id, conversation_id).await
+    }
+
+    /// Get messages for a conversation
+    pub async fn get_messages(&self, conversation_id: Uuid, user_id: Uuid, limit: i64) -> Result<Vec<MessageWithSender>> {
+        self.user_repo.get_messages(conversation_id, user_id, limit).await
+    }
+
+    /// Mark message as read
+    pub async fn mark_message_as_read(&self, message_id: Uuid, user_id: Uuid) -> Result<()> {
+        self.user_repo.mark_message_as_read(message_id, user_id).await
+    }
 }
 
 pub struct ReportService {

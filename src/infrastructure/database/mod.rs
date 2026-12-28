@@ -2023,7 +2023,247 @@ pub mod repositories {
             Ok(())
         }
 
-        fn row_to_thread_with_details(row: &sqlx::postgres::PgRow) -> ThreadWithDetails {
+        /// Create a new conversation between two users
+        pub async fn create_conversation(&self, user_id: Uuid, other_user_id: Uuid) -> Result<Conversation> {
+            // Prevent creating conversation with self
+            if user_id == other_user_id {
+                return Err(anyhow!("Cannot create conversation with yourself"));
+            }
+
+            // Check if conversation already exists
+            let existing = sqlx::query_scalar::<_, i64>(
+                r#"
+                SELECT COUNT(*) FROM conversation_participants 
+                WHERE conversation_id IN (
+                    SELECT conversation_id FROM conversation_participants 
+                    WHERE user_id = $1 AND user_id = $2
+                )
+                AND user_id IN ($1, $2)
+                GROUP BY conversation_id
+                HAVING COUNT(DISTINCT user_id) = 2
+                "#,
+            )
+            .bind(user_id)
+            .bind(other_user_id)
+            .fetch_one(&self.pool)
+            .await?;
+
+            if existing > 0 {
+                // Get the existing conversation ID
+                let conv_id = sqlx::query_scalar::<_, Uuid>(
+                    r#"
+                    SELECT conversation_id FROM conversation_participants 
+                    WHERE user_id = $1 AND conversation_id IN (
+                        SELECT conversation_id FROM conversation_participants WHERE user_id = $2
+                    )
+                    LIMIT 1
+                    "#,
+                )
+                .bind(user_id)
+                .bind(other_user_id)
+                .fetch_one(&self.pool)
+                .await?;
+
+                // Get conversation details
+                let conversation = self.find_conversation_by_id(conv_id).await?;
+                return Ok(conversation);
+            }
+
+            // Create a new conversation
+            let conversation_id = Uuid::new_v4();
+            let now = Utc::now();
+
+            // Create the conversation
+            let conv = sqlx::query(
+                r#"
+                INSERT INTO conversations (id, subject, is_active, created_at, updated_at)
+                VALUES ($1, NULL, TRUE, $2, $2)
+                RETURNING *
+                "#,
+            )
+            .bind(&conversation_id)
+            .bind(&now)
+            .fetch_one(&self.pool)
+            .await?;
+
+            // Add participants
+            sqlx::query(
+                r#"
+                INSERT INTO conversation_participants (id, conversation_id, user_id, role, is_muted, created_at)
+                VALUES (gen_random_uuid(), $1, $2, 'user', FALSE, NOW()),
+                       (gen_random_uuid(), $1, $3, 'user', FALSE, NOW())
+                "#,
+            )
+            .bind(&conversation_id)
+            .bind(user_id)
+            .bind(other_user_id)
+            .execute(&self.pool)
+            .await?;
+
+            Ok(Self::row_to_conversation(&conv))
+        }
+
+        /// Find conversation by ID
+        pub async fn find_conversation_by_id(&self, conversation_id: Uuid) -> Result<Option<Conversation>> {
+            let row = sqlx::query_as(
+                r#"
+                SELECT * FROM conversations WHERE id = $1
+                "#,
+            )
+            .bind(conversation_id)
+            .fetch_optional(&self.pool)
+            .await?;
+
+            Ok(row)
+        }
+
+        /// Get conversations for a user
+        pub async fn get_conversations(&self, user_id: Uuid, limit: i64) -> Result<Vec<ConversationWithParticipants>> {
+            let rows = sqlx::query_as(
+                r#"
+                SELECT c.*, 
+                       ui.role as user_role,
+                       ui.is_muted as user_is_muted,
+                       u.username as other_username,
+                       u.avatar_url as other_avatar_url
+                FROM conversations c
+                JOIN conversation_participants ui ON c.id = ui.conversation_id AND ui.user_id = $1
+                JOIN conversation_participants uip ON c.id = uip.conversation_id AND uip.user_id != $1
+                JOIN users u ON uip.user_id = u.id
+                WHERE c.is_active = TRUE
+                ORDER BY c.last_message_at DESC, c.updated_at DESC
+                LIMIT $2
+                "#,
+            )
+            .bind(user_id)
+            .bind(limit)
+            .fetch_all(&self.pool)
+            .await?;
+
+            Ok(rows)
+        }
+
+        /// Add participant to conversation
+        pub async fn add_participant(&self, conversation_id: Uuid, user_id: Uuid, role: UserRole) -> Result<()> {
+            let result = sqlx::query(
+                r#"
+                INSERT INTO conversation_participants (id, conversation_id, user_id, role, is_muted, created_at)
+                VALUES (gen_random_uuid(), $1, $2, $3, FALSE, NOW())
+                ON CONFLICT DO NOTHING
+                "#,
+            )
+            .bind(conversation_id)
+            .bind(user_id)
+            .bind(role as UserRole)
+            .execute(&self.pool)
+            .await?;
+
+            Ok(())
+        }
+
+        /// Remove participant from conversation
+        pub async fn remove_participant(&self, conversation_id: Uuid, user_id: Uuid) -> Result<()> {
+            let result = sqlx::query(
+                r#"
+                DELETE FROM conversation_participants WHERE conversation_id = $1 AND user_id = $2
+                "#,
+            )
+            .bind(conversation_id)
+            .bind(user_id)
+            .execute(&self.pool)
+            .await?;
+
+            Ok(())
+        }
+
+        /// Create a new message in a conversation
+        pub async fn create_message(&self, conversation_id: Uuid, sender_id: Uuid, recipient_id: Uuid, content: &str) -> Result<Message> {
+            let message_id = Uuid::new_v4();
+            let now = Utc::now();
+
+            let message = sqlx::query_as(
+                r#"
+                INSERT INTO messages (id, conversation_id, sender_id, recipient_id, content, is_read, created_at, updated_at)
+                VALUES ($1, $2, $3, $4, $5, FALSE, $6, $6)
+                RETURNING *
+                "#,
+            )
+            .bind(&message_id)
+            .bind(&conversation_id)
+            .bind(&sender_id)
+            .bind(&recipient_id)
+            .bind(content)
+            .bind(&now)
+            .fetch_one(&self.pool)
+            .await?;
+
+            // Update conversation last_message_at
+            sqlx::query(
+                r#"
+                UPDATE conversations SET last_message_at = $1, updated_at = $1 WHERE id = $2
+                "#,
+            )
+            .bind(&now)
+            .bind(&conversation_id)
+            .execute(&self.pool)
+            .await?;
+
+            Ok(message)
+        }
+
+        /// Get unread messages count for a user
+        pub async fn get_unread_messages_count(&self, user_id: Uuid, conversation_id: Uuid) -> Result<i64> {
+            let count = sqlx::query_scalar(
+                r#"
+                SELECT COUNT(*) FROM messages WHERE conversation_id = $1 AND recipient_id = $2 AND is_read = FALSE
+                "#,
+            )
+            .bind(conversation_id)
+            .bind(user_id)
+            .fetch_one(&self.pool)
+            .await?;
+
+            Ok(count)
+        }
+
+        /// Get messages for a conversation
+        pub async fn get_messages(&self, conversation_id: Uuid, user_id: Uuid, limit: i64) -> Result<Vec<MessageWithSender>> {
+            let rows = sqlx::query_as(
+                r#"
+                SELECT m.*, u.username as sender_username, u.avatar_url as sender_avatar_url
+                FROM messages m
+                JOIN users u ON m.sender_id = u.id
+                WHERE m.conversation_id = $1
+                AND (m.sender_id = $2 OR m.recipient_id = $2)
+                ORDER BY m.created_at DESC
+                LIMIT $3
+                "#,
+            )
+            .bind(conversation_id)
+            .bind(user_id)
+            .bind(limit)
+            .fetch_all(&self.pool)
+            .await?;
+
+            Ok(rows)
+        }
+
+        /// Mark message as read
+        pub async fn mark_message_as_read(&self, message_id: Uuid, user_id: Uuid) -> Result<()> {
+            let result = sqlx::query(
+                r#"
+                UPDATE messages SET is_read = TRUE WHERE id = $1 AND recipient_id = $2
+                "#,
+            )
+            .bind(message_id)
+            .bind(user_id)
+            .execute(&self.pool)
+            .await?;
+
+            Ok(())
+        }
+
+        fn row_to_thread_with_details(row: &sqlx::postgres::PgRow) -> ThreadWithDetails {(row: &sqlx::postgres::PgRow) -> ThreadWithDetails {
             ThreadWithDetails {
                 thread: Self::row_to_thread(row),
                 category_name: row.get("category_name"),
