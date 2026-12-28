@@ -735,6 +735,8 @@ pub struct NotificationsSummaryResponse {
 pub struct UpdatePostRequest {
     #[validate(length(min = 1, max = 50000))]
     pub content: Option<String>,
+    #[validate(length(max = 500, message = "Edit reason must be at most 500 characters"))]
+    pub edit_reason: Option<String>,
 }
 
 #[derive(Debug, Deserialize, ToSchema)]
