@@ -716,6 +716,10 @@ pub struct UpdatePostRequest {
 pub struct PaginationParams {
     pub page: Option<u32>,
     pub per_page: Option<u32>,
+    pub search_in: Option<String>,
+    pub author_username: Option<String>,
+    pub tag: Option<String>,
+    pub include_replies: Option<bool>,
 }
 
 impl Default for PaginationParams {
@@ -774,6 +778,10 @@ pub struct AdminUserListParams {
     pub is_active: Option<bool>,
     pub page: Option<u32>,
     pub per_page: Option<u32>,
+    pub search_in: Option<String>,
+    pub author_username: Option<String>,
+    pub tag: Option<String>,
+    pub include_replies: Option<bool>,
 }
 
 impl AdminUserListParams {
@@ -958,6 +966,10 @@ pub struct ModerationLogListParams {
     pub date_to: Option<DateTime<Utc>>,
     pub page: Option<u32>,
     pub per_page: Option<u32>,
+    pub search_in: Option<String>,
+    pub author_username: Option<String>,
+    pub tag: Option<String>,
+    pub include_replies: Option<bool>,
 }
 
 impl ModerationLogListParams {
@@ -1098,6 +1110,10 @@ pub struct ModerationLogParams {
     pub date_to: Option<DateTime<Utc>>,
     pub page: Option<u32>,
     pub per_page: Option<u32>,
+    pub search_in: Option<String>,
+    pub author_username: Option<String>,
+    pub tag: Option<String>,
+    pub include_replies: Option<bool>,
 }
 
 /// Moderation statistics
@@ -1267,6 +1283,10 @@ pub struct SearchThreadsParams {
     pub sort_dir: Option<SortDirection>,
     pub page: Option<u32>,
     pub per_page: Option<u32>,
+    pub search_in: Option<String>,
+    pub author_username: Option<String>,
+    pub tag: Option<String>,
+    pub include_replies: Option<bool>,
 }
 
 #[derive(Debug, Deserialize, Serialize, Clone, Copy, PartialEq, Eq, ToSchema)]

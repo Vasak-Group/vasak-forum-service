@@ -740,6 +740,10 @@ impl ThreadService {
         sort: Option<SearchSort>,
         sort_dir: Option<SortDirection>,
         pagination: &PaginationParams,
+        search_in: Option<String>,
+        author_username: Option<String>,
+        tag: Option<String>,
+        include_replies: Option<bool>,
     ) -> Result<PaginatedResponse<ThreadWithDetails>> {
         self.thread_repo
             .search(
@@ -754,6 +758,10 @@ impl ThreadService {
                 sort,
                 sort_dir,
                 pagination,
+                search_in,
+                author_username,
+                tag,
+                include_replies,
             )
             .await
     }

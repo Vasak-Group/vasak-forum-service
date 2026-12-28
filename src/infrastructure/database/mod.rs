@@ -1390,6 +1390,10 @@ pub mod repositories {
             sort: Option<crate::domain::models::SearchSort>,
             sort_dir: Option<crate::domain::models::SortDirection>,
             pagination: &PaginationParams,
+            search_in: Option<String>,
+            author_username: Option<String>,
+            tag: Option<String>,
+            include_replies: Option<bool>,
         ) -> Result<PaginatedResponse<ThreadWithDetails>> {
             let page = pagination.page();
             let per_page = pagination.per_page();
@@ -1432,6 +1436,26 @@ pub mod repositories {
 
             if let Some(_to) = date_to {
                 where_conditions.push(format!("t.created_at <= ${}", param_index));
+                param_index += 1;
+            }
+
+            if let Some(_search_in) = search_in {
+                match _search_in.as_str() {
+                    "title" => where_conditions.push(format!("t.title @@ {}", param_index)),
+                    "content" => where_conditions.push(format!("t.content @@ {}", param_index)),
+                    "both" => where_conditions.push(format("(t.title || ' ' || t.content) @@ {}", param_index)),
+                    _ => {}
+                }
+                param_index += 1;
+            }
+
+            if let Some(_tag) = tag {
+                where_conditions.push(format!("t.tags @> ARRAY[$${}]]::text[]", param_index));
+                param_index += 1;
+            }
+
+            if let Some(_author_username) = author_username {
+                where_conditions.push(format!("u.username = ${}", param_index));
                 param_index += 1;
             }
 
@@ -1530,6 +1554,15 @@ pub mod repositories {
             }
             if let Some(to) = date_to {
                 query_builder = query_builder.bind(to);
+            }
+            if let Some(_search_in) = search_in {
+                // search_in is used in WHERE clause, not as a direct bind
+            }
+            if let Some(_tag) = tag {
+                // tag is used in WHERE clause, not as a direct bind
+            }
+            if let Some(_author_username) = author_username {
+                // author_username is used in WHERE clause, not as a direct bind
             }
             query_builder = query_builder.bind(limit).bind(offset);
 
