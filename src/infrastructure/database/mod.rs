@@ -1922,6 +1922,91 @@ pub mod repositories {
             }
         }
 
+        /// Bookmark a thread for a user
+        pub async fn bookmark_thread(&self, user_id: Uuid, thread_id: Uuid) -> Result<()> {
+            // Check if already bookmarked
+            let already_exists = sqlx::query_scalar::<_, i64>(
+                r#"
+                SELECT COUNT(*) FROM thread_bookmarks WHERE user_id = $1 AND thread_id = $2
+                "#,
+            )
+            .bind(user_id)
+            .bind(thread_id)
+            .fetch_one(&self.pool)
+            .await?;
+
+            if already_exists > 0 {
+                return Err(anyhow!("Thread already bookmarked"));
+            }
+
+            sqlx::query(
+                r#"
+                INSERT INTO thread_bookmarks (id, user_id, thread_id, created_at)
+                VALUES (gen_random_uuid(), $1, $2, NOW())
+                "#,
+            )
+            .bind(user_id)
+            .bind(thread_id)
+            .execute(&self.pool)
+            .await?;
+
+            Ok(())
+        }
+
+        /// Unbookmark a thread for a user
+        pub async fn unbookmark_thread(&self, user_id: Uuid, thread_id: Uuid) -> Result<()> {
+            let result = sqlx::query(
+                r#"
+                DELETE FROM thread_bookmarks WHERE user_id = $1 AND thread_id = $2
+                "#,
+            )
+            .bind(user_id)
+            .bind(thread_id)
+            .execute(&self.pool)
+            .await?;
+
+            Ok(())
+        }
+
+        /// Check if a thread is bookmarked by a user
+        pub async fn is_thread_bookmarked(&self, user_id: Uuid, thread_id: Uuid) -> Result<bool> {
+            let count = sqlx::query_scalar::<_, i64>(
+                r#"
+                SELECT COUNT(*) FROM thread_bookmarks WHERE user_id = $1 AND thread_id = $2
+                "#,
+            )
+            .bind(user_id)
+            .bind(thread_id)
+            .fetch_one(&self.pool)
+            .await?;
+
+            Ok(count > 0)
+        }
+
+        /// Get bookmarked threads for a user
+        pub async fn get_bookmarked_threads(&self, user_id: Uuid, limit: i64) -> Result<Vec<ThreadWithDetails>> {
+            let rows = sqlx::query_as(
+                r#"
+                SELECT t.*, 
+                       CASE WHEN ui.user_id IS NOT NULL THEN TRUE ELSE FALSE END as is_bookmarked
+                FROM threads t
+                LEFT JOIN thread_bookmarks ui ON t.id = ui.thread_id AND ui.user_id = $1
+                WHERE t.id != $1
+                ORDER BY ui.created_at DESC
+                LIMIT $2
+                "#,
+            )
+            .bind(user_id)
+            .bind(limit)
+            .fetch_all(&self.pool)
+            .await?;
+
+            Ok(rows
+                .into_iter()
+                .map(|(thread, is_bookmarked)| thread)
+                .collect())
+        }
+
         /// Update only the is_locked field for a thread
         pub async fn update_lock(&self, id: Uuid, locked: bool) -> Result<()> {
             sqlx::query(

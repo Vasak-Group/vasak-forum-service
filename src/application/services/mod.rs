@@ -972,6 +972,26 @@ impl ThreadService {
             .ok_or_else(|| anyhow!("Failed to fetch updated thread"))
     }
 
+    /// Bookmark a thread for a user
+    pub async fn bookmark_thread(&self, user_id: Uuid, thread_id: Uuid) -> Result<()> {
+        self.thread_repo.bookmark_thread(user_id, thread_id).await
+    }
+
+    /// Unbookmark a thread for a user
+    pub async fn unbookmark_thread(&self, user_id: Uuid, thread_id: Uuid) -> Result<()> {
+        self.thread_repo.unbookmark_thread(user_id, thread_id).await
+    }
+
+    /// Check if a thread is bookmarked by a user
+    pub async fn is_thread_bookmarked(&self, user_id: Uuid, thread_id: Uuid) -> Result<bool> {
+        self.thread_repo.is_thread_bookmarked(user_id, thread_id).await
+    }
+
+    /// Get bookmarked threads for a user
+    pub async fn get_bookmarked_threads(&self, user_id: Uuid, limit: i64) -> Result<Vec<ThreadWithDetails>> {
+        self.thread_repo.get_bookmarked_threads(user_id, limit).await
+    }
+
     pub async fn delete(&self, id: Uuid, actor_id: Uuid, actor_role: UserRole) -> Result<()> {
         let thread = self
             .thread_repo

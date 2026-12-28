@@ -2003,10 +2003,86 @@ pub async fn vote_poll(
         (status = 401, description = "Unauthorized", body = ErrorResponse),
         (status = 404, description = "Thread not found or not a poll", body = ErrorResponse)
     ),
+    #[utoipa::path(
+    post,
+    path = "/api/threads/{thread_id}/bookmark",
+    responses(
+        (status = 201, description = "Thread bookmarked successfully"),
+        (status = 400, description = "Thread already bookmarked"),
+        (status = 401, description = "Unauthorized"),
+        (status = 404, description = "Thread not found")
+    ),
+    tag = "threads"
+)]
+    pub async fn bookmark_thread(
+        State(state): State[AppState],
+        AuthUser(user): AuthUser,
+        Path(thread_id): Path[Uuid],
+    ) -> Response {
+        match state.thread_service.bookmark_thread(user.id, thread_id).await {
+            Ok(()) => json_response(StatusCode::CREATED, serde_json::json!({"status": "bookmarked"})),
+            Err(e) => {
+                let msg = e.to_string();
+                if msg.contains("already bookmarked") {
+                    error_response(StatusCode::CONFLICT, msg, "ALREADY_BOOKMARKED")
+                } else {
+                    error_response(StatusCode::INTERNAL_SERVER_ERROR, msg, "BOOKMARK_FAILED")
+                }
+            }
+        }
+    }
+
+    #[utoipa::path(
+        delete,
+        path = "/api/threads/{thread_id}/bookmark",
+        responses(
+            (status = 200, description = "Thread unbookmarked successfully"),
+            (status = 400, description = "Thread not bookmarked"),
+            (status = 401, description = "Unauthorized"),
+            (status = 404, description = "Thread not found")
+        ),
+    tag = "threads"
+)]
+    pub async fn unbookmark_thread(
+        State(state): State[AppState],
+        AuthUser(user): AuthUser,
+        Path(thread_id): Path[Uuid],
+    ) -> Response {
+        match state.thread_service.unbookmark_thread(user.id, thread_id).await {
+            Ok(()) => json_response(StatusCode::OK, serde_json::json!({"status": "unbookmarked"})),
+            Err(e) => {
+                let msg = e.to_string();
+                error_response(StatusCode::BAD_REQUEST, msg, "NOT_BOOKMARKED")
+            }
+        }
+    }
+
+    #[utoipa::path(
+        get,
+        path = "/api/threads/{thread_id}/bookmark-status",
+        responses(
+            (status = 200, description = "Bookmark status"),
+            (status = 401, description = "Unauthorized"),
+        ),
+        tag = "threads"
+    )]
+    pub async fn get_thread_bookmark_status(
+        State(state): State[AppState],
+        AuthUser(user): AuthUser,
+        Path(thread_id): Path[Uuid],
+    ) -> Response {
+        let is_bookmarked = state
+            .thread_service
+            .is_thread_bookmarked(user.id, thread_id)
+            .await
+            .unwrap_or(false);
+        json_response(StatusCode::OK, serde_json::json!({"is_bookmarked": is_bookmarked}))
+    }
+
     security(("bearer_auth" = [])),
     tag = "threads"
 )]
-pub async fn get_poll_results(
+    pub async fn get_poll_results(
     State(state): State<AppState>,
     AuthUser(user): AuthUser,
     Path(thread_id): Path<Uuid>,
