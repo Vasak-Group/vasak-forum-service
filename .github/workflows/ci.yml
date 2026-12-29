@@ -105,13 +105,13 @@ jobs:
         run: cargo clippy --all-targets -- -D warnings
 
       - name: Backend Build Release
-        run: cargo build --release --bin vasak-forum-service
-        # Verificar que el binary se generó
-        if [ ! -f "target/release/vasak-forum-service" ]; then
-          echo "❌ Backend build failed - binary not found"
-          exit 1
-        fi
-        echo "✅ Backend build successful - binary ready"
+        run: |
+          cargo build --release --bin vasak-forum-service
+          if [ ! -f target/release/vasak-forum-service ]; then
+            echo "❌ Backend build failed - binary not found"
+            exit 1
+          fi
+          echo "✅ Backend build successful - binary ready"
 
       - name: Backend Tests
         run: cargo test --workspace
