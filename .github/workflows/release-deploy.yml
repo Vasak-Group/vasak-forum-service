@@ -8,8 +8,8 @@ on:
 jobs:
   deploy:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
-
+    timeout-minutes: 60
+    
     steps:
       - name: Checkout código
         uses: actions/checkout@v4
@@ -22,13 +22,32 @@ jobs:
           toolchain: stable
           components: clippy, rustfmt
 
-      - name: Build Backend Release
-        run: cargo build --release --bin vasak-forum-service
+      - name: Cache Cargo
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: ${{ runner.os }}-cargo-${{ hashFiles('**/Cargo.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-cargo-
 
-      - name: Verify Backend Binary
+      - name: Build Backend Release
+        # Compila el backend Rust en modo release
+        # Se pasan las variables de entorno necesarias
+        env:
+          DATABASE_URL: postgres://pato:postgres@localhost:5432/vasak_forum
+          JWT_SECRET: foro-vasak-2026-cambiar-por-seguro-minimo-32-caracteres
+          REDIS_URL: redis://localhost:6379
+          APP_ENV: production
+          APP_SERVER_PORT: 3066
         run: |
+          cargo build --release
+          # Verificar que el binary se generó
           if [ ! -f "target/release/vasak-forum-service" ]; then
-            echo "❌ Backend build failed"
+            echo "❌ Backend build failed - binary not found"
+            ls target/release/
             exit 1
           fi
           echo "✅ Backend build successful"
@@ -47,6 +66,7 @@ jobs:
           chmod 600 ~/.ssh/id_ed25519
 
       - name: Deploy Backend to VPS
+        # Subir binary al VPS
         run: |
           scp -i ~/.ssh/id_ed25519 -o StrictHostKeyChecking=no \
             target/release/vasak-forum-service \
@@ -55,6 +75,7 @@ jobs:
             "chmod +755 /www/bin/forum-service"
 
       - name: Verify Backend Health
+        # Esperar y verificar que el backend está vivo
         run: |
           for i in {1..15}; do
             STATUS=$(curl -s -o /dev/null -w "%{http_code}" http://${{ secrets.VASAK_COMMUNITY_VPS_IP }}:${{ secrets.VASAK_COMMUNITY_BACKEND_PORT }}/api/health || echo "000")
@@ -69,6 +90,11 @@ jobs:
 
       - name: Checkout para Frontend
         uses: actions/checkout@v4
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v1
+        with:
+          bun-version: latest
 
       - name: Install Dependencies
         run: bun install --frozen-lockfile
