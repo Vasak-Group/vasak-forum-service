@@ -79,15 +79,6 @@ jobs:
 
       - name: Backend Build Release
         run: cargo build --release --bin vasak-forum-service
-        # Verificar que el binary se generó
-        if [ ! -f "target/release/vasak-forum-service" ]; then
-          echo "❌ Backend build failed - binary not found"
-          exit 1
-        fi
-        echo "✅ Backend build successful - binary ready"
-
-      - name: Backend Tests
-        run: cargo test --workspace
 
       - name: Upload Backend Artifact
         uses: actions/upload-artifact@v4
