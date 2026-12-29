@@ -19,6 +19,18 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # Install sqlx-cli for running migrations
+      - name: Install sqlx-cli
+        run: cargo install sqlx-cli --no-default-features --features postgres 2>/dev/null || true
+
+      # Initialize and run database migrations (crea tablas y columnas necesarias)
+      - name: Initialize and run database migrations
+        run: |
+          sqlx migrate install || true
+          sqlx migrate run
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+
       # Setup Rust
       - name: Setup Rust
         uses: actions-rs/toolchain@v1
@@ -68,6 +80,14 @@ jobs:
           key: ${{ runner.os }}-cargo-${{ hashFiles('**/Cargo.lock') }}
           restore-keys: |
             ${{ runner.os }}-cargo-
+
+      # Initialize and run database migrations
+      - name: Initialize and run database migrations
+        run: |
+          sqlx migrate install || true
+          sqlx migrate run
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
 
       - name: Install Cargo Deps
         run: cargo fetch
