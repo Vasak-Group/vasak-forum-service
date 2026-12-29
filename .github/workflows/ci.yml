@@ -32,9 +32,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # Install sqlx-cli for running migrations
+      - name: Install sqlx-cli
+        run: cargo install sqlx-cli --no-default-features --features postgres 2>/dev/null || true
+
       # Run database migrations
       - name: Run database migrations
-        run: cargo sqlx migrate run
+        run: sqlx migrate run
         env:
           DATABASE_URL: postgres://postgres:postgres@localhost:5432/vasak_forum_test
 
