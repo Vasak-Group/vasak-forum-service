@@ -43,9 +43,7 @@ jobs:
 
       # Initialize and run database migrations (crea tablas y columnas necesarias para SQLx)
       - name: Initialize and run database migrations
-        run: |
-          sqlx migrate install || true
-          sqlx migrate run
+        run: sqlx migrate run
         env:
           DATABASE_URL: postgres://postgres:postgres@postgres:5432/vasak_forum_test
 
@@ -121,9 +119,7 @@ jobs:
 
       # Initialize and run database migrations
       - name: Initialize and run database migrations
-        run: |
-          sqlx migrate install || true
-          sqlx migrate run
+        run: sqlx migrate run
         env:
           DATABASE_URL: postgres://postgres:postgres@postgres:5432/vasak_forum_test
 
