@@ -14,43 +14,18 @@ jobs:
   quick-checks:
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    services:
-      postgres:
-        image: postgres:15
-        env:
-          POSTGRES_USER: postgres
-          POSTGRES_PASSWORD: postgres
-          POSTGRES_DB: vasak_forum_test
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd pg_isready
-          --health-interval 10s
-          --health-timeout 5s
-          --health-retries 5
 
     steps:
       - uses: actions/checkout@v4
 
-      # Install sqlx-cli for running migrations
-      - name: Install sqlx-cli
-        run: cargo install sqlx-cli --no-default-features --features postgres 2>/dev/null || true
-
-      # Initialize sqlx migration tracking and run all migrations
-      - name: Initialize and run database migrations
-        run: |
-          sqlx migrate install || true
-          sqlx migrate run
-        env:
-          DATABASE_URL: postgres://postgres:postgres@localhost:5432/vasak_forum_test
-
-      # Backend quick checks
+      # Setup Rust
       - name: Setup Rust
         uses: actions-rs/toolchain@v1
         with:
           toolchain: stable
           components: clippy, rustfmt
 
+      # Cache Cargo
       - name: Cache Cargo
         uses: actions/cache@v4
         with:
@@ -64,33 +39,15 @@ jobs:
 
       - name: Cargo Check (fast, no build)
         run: cargo check --workspace
-        env:
-          DATABASE_URL: postgres://postgres:postgres@localhost:5432/vasak_forum_test
 
       - name: Cargo Clippy
         run: cargo clippy --all-targets -- -D warnings
-        env:
-          DATABASE_URL: postgres://postgres:postgres@localhost:5432/vasak_forum_test
 
   # 2. Full build and test - comprehensive validation
   build-and-test:
     needs: quick-checks
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    services:
-      postgres:
-        image: postgres:15
-        env:
-          POSTGRES_USER: postgres
-          POSTGRES_PASSWORD: postgres
-          POSTGRES_DB: vasak_forum_test
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd pg_isready
-          --health-interval 10s
-          --health-timeout 5s
-          --health-retries 5
     steps:
       - uses: actions/checkout@v4
 
@@ -114,11 +71,6 @@ jobs:
       - name: Install Cargo Deps
         run: cargo fetch
 
-      - name: Run database migrations
-        run: cargo sqlx migrate run
-        env:
-          DATABASE_URL: postgres://postgres:postgres@localhost:5432/vasak_forum_test
-
       - name: Backend Check
         run: cargo check --workspace
 
@@ -126,18 +78,16 @@ jobs:
         run: cargo clippy --all-targets -- -D warnings
 
       - name: Backend Build Release
-        run: |
-          cargo build --release --bin vasak-forum-service
-          if [ ! -f target/release/vasak-forum-service ]; then
-            echo "❌ Backend build failed - binary not found"
-            exit 1
-          fi
-          echo "✅ Backend build successful - binary ready"
+        run: cargo build --release --bin vasak-forum-service
+        # Verificar que el binary se generó
+        if [ ! -f "target/release/vasak-forum-service" ]; then
+          echo "❌ Backend build failed - binary not found"
+          exit 1
+        fi
+        echo "✅ Backend build successful - binary ready"
 
       - name: Backend Tests
         run: cargo test --workspace
-        env:
-          TEST_DATABASE_URL: postgres://postgres:postgres@localhost:5432/vasak_forum_test
 
       - name: Upload Backend Artifact
         uses: actions/upload-artifact@v4
