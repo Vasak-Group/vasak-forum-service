@@ -36,9 +36,11 @@ jobs:
       - name: Install sqlx-cli
         run: cargo install sqlx-cli --no-default-features --features postgres 2>/dev/null || true
 
-      # Run database migrations
-      - name: Run database migrations
-        run: sqlx migrate run
+      # Initialize sqlx migration tracking and run all migrations
+      - name: Initialize and run database migrations
+        run: |
+          sqlx migrate install || true
+          sqlx migrate run
         env:
           DATABASE_URL: postgres://postgres:postgres@localhost:5432/vasak_forum_test
 
