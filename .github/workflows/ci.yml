@@ -32,6 +32,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # Run database migrations
+      - name: Run database migrations
+        run: cargo sqlx migrate run
+        env:
+          DATABASE_URL: postgres://postgres:postgres@localhost:5432/vasak_forum_test
+
       # Backend quick checks
       - name: Setup Rust
         uses: actions-rs/toolchain@v1
@@ -101,6 +107,11 @@ jobs:
 
       - name: Install Cargo Deps
         run: cargo fetch
+
+      - name: Run database migrations
+        run: cargo sqlx migrate run
+        env:
+          DATABASE_URL: postgres://postgres:postgres@localhost:5432/vasak_forum_test
 
       - name: Backend Check
         run: cargo check --workspace
