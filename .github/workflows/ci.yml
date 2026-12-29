@@ -14,40 +14,9 @@ jobs:
   quick-checks:
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    services:
-      postgres:
-        image: postgres:15
-        env:
-          POSTGRES_USER: postgres
-          POSTGRES_PASSWORD: postgres
-          POSTGRES_DB: vasak_forum_test
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd pg_isready
-          --health-interval 10s
-          --health-timeout 5s
-          --health-retries 5
 
     steps:
       - uses: actions/checkout@v4
-
-      # Configure DATABASE_URL to use the postgres service (needed for SQLx macro expansion at compile time)
-      - name: Set DATABASE_URL for SQLx expansion
-        run: |
-          echo "DATABASE_URL=postgres://postgres:postgres@127.0.0.1:5432/vasak_forum_test" >> $GITHUB_ENV
-
-      # Install sqlx-cli for running migrations
-      - name: Install sqlx-cli
-        run: cargo install sqlx-cli --no-default-features --features postgres 2>/dev/null || true
-
-      # Initialize and run database migrations (crea tablas y columnas necesarias para SQLx)
-      - name: Initialize and run database migrations
-        run: |
-          sqlx migrate init || true
-          sqlx migrate run
-        env:
-          DATABASE_URL: postgres://postgres:postgres@127.0.0.1:5432/vasak_forum_test
 
       # Setup Rust
       - name: Setup Rust
@@ -79,28 +48,9 @@ jobs:
     needs: quick-checks
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    services:
-      postgres:
-        image: postgres:15
-        env:
-          POSTGRES_USER: postgres
-          POSTGRES_PASSWORD: postgres
-          POSTGRES_DB: vasak_forum_test
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd pg_isready
-          --health-interval 10s
-          --health-timeout 5s
-          --health-retries 5
 
     steps:
       - uses: actions/checkout@v4
-
-      # Configure DATABASE_URL to use the postgres service (needed for SQLx macro expansion at compile time)
-      - name: Set DATABASE_URL for SQLx expansion
-        run: |
-          echo "DATABASE_URL=postgres://postgres:postgres@127.0.0.1:5432/vasak_forum_test" >> $GITHUB_ENV
 
       - name: Setup Rust (full)
         uses: actions-rs/toolchain@v1
@@ -118,17 +68,6 @@ jobs:
           key: ${{ runner.os }}-cargo-${{ hashFiles('**/Cargo.lock') }}
           restore-keys: |
             ${{ runner.os }}-cargo-
-
-      # Initialize and run database migrations
-      - name: Initialize and run database migrations
-        run: |
-          sqlx migrate init || true
-          sqlx migrate run
-        env:
-          DATABASE_URL: postgres://postgres:postgres@127.0.0.1:5432/vasak_forum_test
-
-      - name: Install Cargo Deps
-        run: cargo fetch
 
       - name: Backend Check
         run: cargo check --workspace
