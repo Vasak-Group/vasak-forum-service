@@ -8,7 +8,6 @@ on:
 
 env:
   CARGO_TERM_COLOR: always
-  DATABASE_URL: postgres://postgres:postgres@localhost:5432/vasak_forum_test
 
 jobs:
   # 1. Quick checks - fast feedback for small PRs
