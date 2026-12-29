@@ -1,4 +1,4 @@
-name: CI Pipeline
+name: Backend CI
 
 on:
   push:
@@ -31,21 +31,6 @@ jobs:
 
     steps:
       - uses: actions/checkout@v4
-
-      # Frontend quick checks
-      - name: Setup Bun
-        uses: oven-sh/setup-bun@v1
-        with:
-          version: "1.0.x"
-
-      - name: Install Frontend Deps
-        run: bun install --frozen-lockfile
-
-      - name: Frontend Lint
-        run: bun run lint --max-warnings=0
-
-      - name: Frontend Quick Test
-        run: bun test --run
 
       # Backend quick checks
       - name: Setup Rust
@@ -93,35 +78,6 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      # ===== FRONTEND =====
-      - name: Setup Bun
-        uses: oven-sh/setup-bun@v1
-        with:
-          version: "1.0.x"
-
-      - name: Install Frontend Deps
-        run: bun install --frozen-lockfile
-
-      - name: Frontend Type Check
-        run: bun run typecheck 2>/dev/null || npx vue-tsc --noEmit
-
-      - name: Frontend Lint
-        run: bun run lint
-
-      - name: Frontend Build
-        run: bun run build && (ls dist > /dev/null 2>&1 && echo "✅ Frontend build successful" || (echo "❌ Build failed - no dist folder" && exit 1))
-
-      - name: Frontend Tests
-        run: bun test --run
-
-      - name: Upload Frontend Coverage
-        uses: actions/upload-artifact@v4
-        with:
-          name: coverage-report
-          path: coverage/
-          if-no-files-found: warn
-
-      # ===== BACKEND =====
       - name: Setup Rust (full)
         uses: actions-rs/toolchain@v1
         with:
@@ -149,7 +105,13 @@ jobs:
         run: cargo clippy --all-targets -- -D warnings
 
       - name: Backend Build Release
-        run: cargo build --release --bin vasak-forum-service && (ls target/release/vasak-forum-service > /dev/null 2>&1 && echo "✅ Backend build successful" || (echo "❌ Backend build failed - binary not found" && exit 1))
+        run: cargo build --release --bin vasak-forum-service
+        # Verificar que el binary se generó
+        if [ ! -f "target/release/vasak-forum-service" ]; then
+          echo "❌ Backend build failed - binary not found"
+          exit 1
+        fi
+        echo "✅ Backend build successful - binary ready"
 
       - name: Backend Tests
         run: cargo test --workspace
