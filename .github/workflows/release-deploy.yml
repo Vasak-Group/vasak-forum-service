@@ -2,54 +2,51 @@ name: Release Deploy
 
 on:
   release:
-    types: [published]  # Se dispara cuando publicas un Release en GitHub
-  workflow_dispatch:    # También se puede ejecutar manualmente
+    types: [published]
+  workflow_dispatch:
 
 jobs:
   deploy:
     runs-on: ubuntu-latest
     timeout-minutes: 45
-    
+
     steps:
-      # ===================== BACKEND (Rust) =====================
-      
-      - name: 📥 Checkout código
+      - name: Checkout código
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
 
-      - name: 🦀 Setup Rust Toolchain
+      - name: Setup Rust Toolchain
         uses: actions-rs/toolchain@v1
         with:
           toolchain: stable
           components: clippy, rustfmt
 
-      - name: 📦 Build Backend Release
-        # Compila el backend Rust en modo release
+      - name: Build Backend Release
+        run: cargo build --release --bin vasak-forum-service
+
+      - name: Verify Backend Binary
         run: |
-          cargo build --release --bin vasak-forum-service
-          # Verificar que el binary se generó
           if [ ! -f "target/release/vasak-forum-service" ]; then
             echo "❌ Backend build failed"
             exit 1
           fi
           echo "✅ Backend build successful"
 
-      - name: 🔧 Setup SSH Known Hosts
+      - name: Setup SSH Known Hosts
         run: |
           mkdir -p ~/.ssh
           ssh-keyscan -H ${{ secrets.VASAK_COMMUNITY_VPS_IP }} >> ~/.ssh/known_hosts
           chmod 644 ~/.ssh/known_hosts
 
-      - name: 🔑 Add SSH Private Key
+      - name: Add SSH Private Key
         run: |
           mkdir -p ~/.ssh
           chmod 700 ~/.ssh
           echo "${{ secrets.VASAK_COMMUNITY_DEPLOY_SSH_PRIVATE_KEY }}" > ~/.ssh/id_ed25519
           chmod 600 ~/.ssh/id_ed25519
 
-      - name: 📦 Deploy Backend to VPS
-        # Subir binary al VPS
+      - name: Deploy Backend to VPS
         run: |
           scp -i ~/.ssh/id_ed25519 -o StrictHostKeyChecking=no \
             target/release/vasak-forum-service \
@@ -57,10 +54,8 @@ jobs:
           ssh -i ~/.ssh/id_ed25519 -o StrictHostKeyChecking=no root@${{ secrets.VASAK_COMMUNITY_VPS_IP }} \
             "chmod +755 /www/bin/forum-service"
 
-      - name: 💚 Verify Backend Health
-        # Esperar y verificar que el backend está vivo
+      - name: Verify Backend Health
         run: |
-          echo "⏳ Esperando que el backend inicie después del deploy..."
           for i in {1..15}; do
             STATUS=$(curl -s -o /dev/null -w "%{http_code}" http://${{ secrets.VASAK_COMMUNITY_VPS_IP }}:${{ secrets.VASAK_COMMUNITY_BACKEND_PORT }}/api/health || echo "000")
             if [ "$STATUS" = "200" ]; then
@@ -72,35 +67,44 @@ jobs:
           done
           echo "⚠️ Backend tomó más tiempo en iniciar, pero proceso continuado"
 
-      # ===================== FRONTEND (Vue/Bun) =====================
-      
-      - name: 📥 Checkout código (para frontend)
+      - name: Checkout para Frontend
         uses: actions/checkout@v4
 
-      - name: 📦 Install Dependencies
+      - name: Install Dependencies
         run: bun install --frozen-lockfile
 
-      - name: 🏗️ Build Frontend Release
-        # Build el frontend Vue en modo release y verificar
+      - name: Build Frontend Release
+        run: bun run build
+
+      - name: Verify Frontend Build
         run: |
-          bun run build
-          # Verificar que el build fue exitoso
           if [ ! -d "dist" ]; then
             echo "❌ Frontend build failed - no dist folder"
             exit 1
           fi
           echo "✅ Frontend build successful"
 
-      - name: 📦 Deploy Frontend to VPS
-        # Subir files del frontend al VPS
+      - name: Setup SSH Known Hosts (frontend)
+        run: |
+          mkdir -p ~/.ssh
+          ssh-keyscan -H ${{ secrets.VASAK_COMMUNITY_VPS_IP }} >> ~/.ssh/known_hosts
+          chmod 644 ~/.ssh/known_hosts
+
+      - name: Add SSH Private Key (frontend)
+        run: |
+          mkdir -p ~/.ssh
+          chmod 700 ~/.ssh
+          echo "${{ secrets.VASAK_COMMUNITY_DEPLOY_SSH_PRIVATE_KEY }}" > ~/.ssh/id_ed25519
+          chmod 600 ~/.ssh/id_ed25519
+
+      - name: Deploy Frontend to VPS
         run: |
           scp -r -i ~/.ssh/id_ed25519 -o StrictHostKeyChecking=no \
             dist/* root@${{ secrets.VASAK_COMMUNITY_VPS_IP }}:${{ secrets.VASAK_COMMUNITY_FRONTEND_WEB_PATH }}
           ssh -i ~/.ssh/id_ed25519 -o StrictHostKeyChecking=no root@${{ secrets.VASAK_COMMUNITY_VPS_IP }} \
             "chmod -R 755 ${{ secrets.VASAK_COMMUNITY_FRONTEND_WEB_PATH }}"
 
-      - name: 💚 Verify Frontend Health
-        # Verificar que el frontend esté sirviendo
+      - name: Verify Frontend Health
         run: |
           STATUS=$(curl -s -o /dev/null -w "%{http_code}" http://${{ secrets.VASAK_COMMUNITY_VPS_IP }}/ || echo "000")
           if [ "$STATUS" = "200" ]; then
