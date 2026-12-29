@@ -9,36 +9,32 @@ jobs:
   deploy:
     runs-on: ubuntu-latest
     timeout-minutes: 30
-
+    
     steps:
       - name: 📥 Checkout código (ligero, solo history para tags)
         uses: actions/checkout@v4
         with:
           fetch-depth: 0  # Historial completo para obtener tags
 
-      - name: 📁 Download Release Binary (artifact from CI build)
-        # Descargar el binary compilado del job build-and-test anterior
+      - name: 📁 Download Release Binary (artifact)
         uses: actions/download-artifact@v4
         with:
           name: forum-binary
           path: /tmp/deploy
 
       - name: 📁 Download Release Frontend (artifact)
-        # Descargar el dist del frontend
         uses: actions/download-artifact@v4
         with:
           name: dist-build
           path: /tmp/deploy
 
       - name: 🔧 Setup SSH Known Hosts
-        # Aceptar la huella digital del VPS automáticamente
         run: |
           mkdir -p ~/.ssh
           ssh-keyscan -H ${{ secrets.VASAK_COMMUNITY_VPS_IP }} >> ~/.ssh/known_hosts
           chmod 644 ~/.ssh/known_hosts
 
       - name: 🔑 Add SSH Private Key
-        # Agregar la clave privada a la sesión SSH
         run: |
           mkdir -p ~/.ssh
           chmod 700 ~/.ssh
@@ -51,7 +47,7 @@ jobs:
           scp -i ~/.ssh/id_ed25519 -o StrictHostKeyChecking=no \
             /tmp/deploy/forum-binary \
             root@${{ secrets.VASAK_COMMUNITY_VPS_IP }}:/www/bin/forum-service
-
+          
           # Reiniciar servicio backend (cargará las env vars del service file/.env)
           ssh -i ~/.ssh/id_ed25519 -o StrictHostKeyChecking=no root@${{ secrets.VASAK_COMMUNITY_VPS_IP }} << 'EOF'
             chmod +755 /www/bin/forum-service
@@ -80,7 +76,7 @@ jobs:
           scp -r -i ~/.ssh/id_ed25519 -o StrictHostKeyChecking=no \
             /tmp/deploy/dist/* \
             root@${{ secrets.VASAK_COMMUNITY_VPS_IP }}:${{ secrets.VASAK_COMMUNITY_FRONTEND_WEB_PATH }}
-
+          
           ssh -i ~/.ssh/id_ed25519 -o StrictHostKeyChecking=no root@${{ secrets.VASAK_COMMUNITY_VPS_IP }} \
             "chmod -R 755 ${{ secrets.VASAK_COMMUNITY_FRONTEND_WEB_PATH }}"
           echo "✅ Frontend desplegado (nginx los servirá automáticamente)"
