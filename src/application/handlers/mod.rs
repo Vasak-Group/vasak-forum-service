@@ -1505,7 +1505,7 @@ pub async fn create_conversation(
         .ok_or("other_user_id required")?
         .parse::<Uuid>()
         .map_err(|_| "invalid other_user_id")?;
-    
+
     match state.user_service.create_conversation(user.id, other_user_id).await {
         Ok(conversation) => json_response(StatusCode::CREATED, serde_json::json!(conversation)),
         Err(e) => {
@@ -1539,10 +1539,10 @@ pub async fn send_message(
     let content = req.get("content").and_then(|v| v.as_str())
         .ok_or("content required")?
         .to_string();
-    
+
     // Determine recipient - the other participant in the conversation
     let other_user_id = // ... would need to look up conversation participants
-    
+
     match state.user_service.create_message(conversation_id, user.id, other_user_id, content).await {
         Ok(message) => json_response(StatusCode::CREATED, serde_json::json!(message)),
         Err(e) => {
@@ -1897,7 +1897,7 @@ pub async fn get_post_reaction_counts_by_type(
 ) -> Response {
     let reaction_type = req.get("reaction_type").and_then(|v| v.as_str())
         .ok_or("reaction_type required")?;
-    
+
     let reaction_type = match reaction_type {
         "like" => ReactionType::Like,
         "love" => ReactionType::Love,
@@ -1916,7 +1916,7 @@ pub async fn get_post_reaction_counts_by_type(
         "question" => ReactionType::Question,
         _ => return error_response(StatusCode::BAD_REQUEST, "Invalid reaction type", "INVALID_REACTION_TYPE"),
     };
-    
+
     match state
         .reaction_service
         .get_post_reaction_counts_by_type(post_id, reaction_type)
@@ -1946,7 +1946,7 @@ pub async fn get_thread_reaction_counts_by_type(
 ) -> Response {
     let reaction_type = req.get("reaction_type").and_then(|v| v.as_str())
         .ok_or("reaction_type required")?;
-    
+
     let reaction_type = match reaction_type {
         "like" => ReactionType::Like,
         "love" => ReactionType::Love,
@@ -1965,7 +1965,7 @@ pub async fn get_thread_reaction_counts_by_type(
         "question" => ReactionType::Question,
         _ => return error_response(StatusCode::BAD_REQUEST, "Invalid reaction type", "INVALID_REACTION_TYPE"),
     };
-    
+
     match state
         .reaction_service
         .get_thread_reaction_counts_by_type(thread_id, reaction_type)
@@ -1995,7 +1995,7 @@ pub async fn get_thread_posts_by_reaction_count(
     let limit: i64 = params.get("limit")
         .and_then(|v| v.as_i64())
         .unwrap_or(10);
-    
+
     match state
         .reaction_service
         .get_thread_posts_by_reaction_count(thread_id, limit)
@@ -2505,7 +2505,7 @@ pub async fn unban_user(
         );
     }
 
-        
+
         #[utoipa::path(
             post,
             path = "/api/users/{target_user_id}/ignore",
@@ -2631,7 +2631,7 @@ pub async fn unban_user(
     match state.user_service.unban_user(actor.id, user_id, actor.role, req).await {
         Ok(user) => json_response(StatusCode::OK, user),
 
-        
+
         #[utoipa::path(
             get,
             path = "/api/moderation/queue",
@@ -4856,7 +4856,7 @@ pub async fn list_online_users(
     let minutes: i64 = params.get("minutes")
         .and_then(|v| v.as_i64())
         .unwrap_or(5);
-    
+
     match state.user_service.get_online_users(minutes).await {
         Ok(users) => {
             let result: Vec<serde_json::Value> = users
@@ -4901,4 +4901,3 @@ pub async fn check_user_online(
         }
     }
 }
-

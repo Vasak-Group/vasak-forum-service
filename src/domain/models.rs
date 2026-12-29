@@ -1062,7 +1062,7 @@ pub struct BanUserRequest {
 
 /// Unban/unsuspend user request
 #[derive(Debug, Deserialize, Validate, ToSchema)]
-pub struct UnbanUserRequest 
+pub struct UnbanUserRequest
 
 /// Request for granting a warning to a user
 #[derive(Debug, Deserialize, Validate, ToSchema)]

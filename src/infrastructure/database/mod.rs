@@ -18,8 +18,6 @@ pub async fn create_pool(config: &DatabaseConfig) -> anyhow::Result<PgPool> {
         .connect(&config.url)
         .await?;
 
-    sqlx::migrate!("./migrations").run(&pool).await?;
-
     Ok(pool)
 }
 
@@ -273,7 +271,7 @@ pub mod repositories {
         ) -> Result<User> {
             let row = sqlx::query(
                 r#"
-                UPDATE users 
+                UPDATE users
                 SET display_name = COALESCE($1, display_name),
                     bio = COALESCE($2, bio),
                     avatar_url = COALESCE($3, avatar_url),
@@ -383,8 +381,8 @@ pub mod repositories {
             // Get recent achievements (up to 5)
             let achievement_rows = sqlx::query(
                 r#"
-                SELECT a.id, a.name, a.description, a.icon_url, ua.current_tier as tier, a.xp_reward, 
-                       CASE 
+                SELECT a.id, a.name, a.description, a.icon_url, ua.current_tier as tier, a.xp_reward,
+                       CASE
                            WHEN ua.current_tier = 3 THEN ua.gold_unlocked_at
                            WHEN ua.current_tier = 2 THEN ua.silver_unlocked_at
                            WHEN ua.current_tier = 1 THEN ua.bronze_unlocked_at
@@ -779,7 +777,7 @@ pub mod repositories {
         ) -> Result<Category> {
             let row = sqlx::query(
                 r#"
-                UPDATE categories 
+                UPDATE categories
                 SET name = COALESCE($1, name),
                     description = COALESCE($2, description),
                     icon = COALESCE($3, icon),
@@ -818,7 +816,7 @@ pub mod repositories {
         ) -> Result<Vec<CategoryWithStats>> {
             let rows = sqlx::query(
                 r#"
-                SELECT 
+                SELECT
                     c.*,
                     COUNT(DISTINCT t.id) as thread_count,
                     COUNT(DISTINCT p.id) as post_count,
@@ -992,7 +990,7 @@ pub mod repositories {
         ) -> Result<Forum> {
             let row = sqlx::query(
                 r#"
-                UPDATE forums 
+                UPDATE forums
                 SET name = COALESCE($1, name),
                     description = COALESCE($2, description),
                     icon = COALESCE($3, icon),
@@ -1231,7 +1229,7 @@ pub mod repositories {
         pub async fn find_by_id(&self, id: Uuid) -> Result<Option<ThreadWithDetails>> {
             let row = sqlx::query(
                 r#"
-                SELECT 
+                SELECT
                     t.*,
                     c.name as category_name,
                     c.slug as category_slug,
@@ -1261,7 +1259,7 @@ pub mod repositories {
         ) -> Result<Option<ThreadWithDetails>> {
             let row = sqlx::query(
                 r#"
-                SELECT 
+                SELECT
                     t.*,
                     c.name as category_name,
                     c.slug as category_slug,
@@ -1346,7 +1344,7 @@ pub mod repositories {
 
             let query = format!(
                 r#"
-                SELECT 
+                SELECT
                     t.*,
                     c.name as category_name,
                     c.slug as category_slug,
@@ -1506,7 +1504,7 @@ pub mod repositories {
 
             let search_query = format!(
                 r#"
-                SELECT 
+                SELECT
                     t.*,
                     c.name as category_name,
                     c.slug as category_slug,
@@ -1864,7 +1862,7 @@ pub mod repositories {
         pub async fn update(&self, id: Uuid, req: &UpdateThreadRequest) -> Result<Thread> {
             let row = sqlx::query(
                 r#"
-                UPDATE threads 
+                UPDATE threads
                 SET title = COALESCE($1, title),
                     content = COALESCE($2, content),
                     is_pinned = COALESCE($3, is_pinned),
@@ -1987,7 +1985,7 @@ pub mod repositories {
         pub async fn get_bookmarked_threads(&self, user_id: Uuid, limit: i64) -> Result<Vec<ThreadWithDetails>> {
             let rows = sqlx::query_as(
                 r#"
-                SELECT t.*, 
+                SELECT t.*,
                        CASE WHEN ui.user_id IS NOT NULL THEN TRUE ELSE FALSE END as is_bookmarked
                 FROM threads t
                 LEFT JOIN thread_bookmarks ui ON t.id = ui.thread_id AND ui.user_id = $1
@@ -2033,9 +2031,9 @@ pub mod repositories {
             // Check if conversation already exists
             let existing = sqlx::query_scalar::<_, i64>(
                 r#"
-                SELECT COUNT(*) FROM conversation_participants 
+                SELECT COUNT(*) FROM conversation_participants
                 WHERE conversation_id IN (
-                    SELECT conversation_id FROM conversation_participants 
+                    SELECT conversation_id FROM conversation_participants
                     WHERE user_id = $1 AND user_id = $2
                 )
                 AND user_id IN ($1, $2)
@@ -2052,7 +2050,7 @@ pub mod repositories {
                 // Get the existing conversation ID
                 let conv_id = sqlx::query_scalar::<_, Uuid>(
                     r#"
-                    SELECT conversation_id FROM conversation_participants 
+                    SELECT conversation_id FROM conversation_participants
                     WHERE user_id = $1 AND conversation_id IN (
                         SELECT conversation_id FROM conversation_participants WHERE user_id = $2
                     )
@@ -2121,7 +2119,7 @@ pub mod repositories {
         pub async fn get_conversations(&self, user_id: Uuid, limit: i64) -> Result<Vec<ConversationWithParticipants>> {
             let rows = sqlx::query_as(
                 r#"
-                SELECT c.*, 
+                SELECT c.*,
                        ui.role as user_role,
                        ui.is_muted as user_is_muted,
                        u.username as other_username,
@@ -2331,7 +2329,7 @@ pub mod repositories {
         ) -> Result<Option<PostWithAuthor>> {
             let row = sqlx::query(
                 r#"
-                SELECT 
+                SELECT
                     p.*,
                     u.username as author_username,
                     u.display_name as author_display_name,
@@ -2369,7 +2367,7 @@ pub mod repositories {
 
             let rows = sqlx::query(
                 r#"
-                SELECT 
+                SELECT
                     p.*,
                     u.username as author_username,
                     u.display_name as author_display_name,
@@ -2827,7 +2825,7 @@ impl ReactionRepository {
 
             // Grant XP to the post author based on reaction type
             let xp_to_grant = reaction_type.xp_weight();
-            
+
             // Use the gamification service to grant XP
             // We need to find the user_service or use direct DB update
             // For now, grant XP directly via XP transactions
@@ -2843,7 +2841,7 @@ impl ReactionRepository {
             // Update user's total XP
             let _ = sqlx::query(
                 r#"
-                UPDATE users 
+                UPDATE users
                 SET total_xp = total_xp + $1, updated_at = NOW()
                 WHERE id = $2
             "#,
@@ -3067,11 +3065,11 @@ Ok(reaction_type.and_then(|s| s.parse().ok()))
 
             // Grant XP to the thread author based on reaction type
             let xp_to_grant = reaction_type.xp_weight();
-            
+
             // Update user's total XP
             let _ = sqlx::query(
                 r#"
-                UPDATE users 
+                UPDATE users
                 SET total_xp = total_xp + $1, updated_at = NOW()
                 WHERE id = $2
             "#,
@@ -3820,7 +3818,7 @@ pub use self::repositories::UserRepository;
         pub async fn get_ignored_users(&self, user_id: Uuid, limit: i64) -> Result<Vec<User>> {
             let rows = sqlx::query_as(
                 r#"
-                SELECT u.*, 
+                SELECT u.*,
                        CASE WHEN ui.user_id IS NOT NULL THEN TRUE ELSE FALSE END as is_ignored
                 FROM users u
                 LEFT JOIN user_ignores ui ON u.id = ui.ignored_user_id AND ui.user_id = $1 AND ui.is_active = TRUE
@@ -4011,4 +4009,3 @@ pub use self::repositories::UserRepository;
 
             Ok(rows)
         }
-

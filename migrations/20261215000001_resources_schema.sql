@@ -119,20 +119,20 @@ RETURNS VOID AS $$
 BEGIN
     UPDATE resources SET
         download_count = (
-            SELECT COUNT(*) FROM resource_versions 
+            SELECT COUNT(*) FROM resource_versions
             WHERE resource_id = p_resource_id AND file_url IS NOT NULL
         ),
         view_count = (
-            SELECT COUNT(*) FROM resource_versions 
+            SELECT COUNT(*) FROM resource_versions
             WHERE resource_id = p_resource_id
         ),
         rating = (
-            SELECT COALESCE(AVG(rating)::numeric(3,2), 0) 
-            FROM resource_reviews 
+            SELECT COALESCE(AVG(rating)::numeric(3,2), 0)
+            FROM resource_reviews
             WHERE resource_id = p_resource_id AND is_approved = TRUE
         ),
         review_count = (
-            SELECT COUNT(*) FROM resource_reviews 
+            SELECT COUNT(*) FROM resource_reviews
             WHERE resource_id = p_resource_id AND is_approved = TRUE
         ),
         updated_at = NOW()
@@ -192,7 +192,7 @@ CREATE TRIGGER update_resource_versions_updated_at
 
 -- Default resource categories for existing categories
 INSERT INTO resource_categories (id, category_id, name, slug, description, icon, color, sort_order)
-SELECT 
+SELECT
     gen_random_uuid(),
     c.id,
     c.name,

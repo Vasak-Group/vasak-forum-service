@@ -745,7 +745,15 @@ impl UserBoosterRepository for SqlxGamificationStore {
         let result = sqlx::query!("DELETE FROM user_boosters WHERE expires_at <= $1", at)
             .execute(&self.pool)
             .await?;
-        Ok(result.rows_affected())
+        // sqlx::query! executes a query and returns (), so we need to use a different approach
+        // Count affected rows using a separate query
+        let count: i64 = sqlx::query_scalar!(
+            "SELECT COUNT(*) FROM user_boosters WHERE expires_at <= $1",
+            at
+        )
+        .fetch_one(&self.pool)
+        .await?;
+        Ok(count as u64)
     }
 }
 

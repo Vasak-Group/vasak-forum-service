@@ -5,344 +5,344 @@ use serde_json::json;
 #[tokio::test]
 async fn test_list_resource_categories() {
     let ctx = TestContext::new().await;
-    
+
     let (status, body) = ctx.make_request("GET", "/api/categories", Some(&ctx.user_auth_header()), None).await;
-    
+
     assert_eq!(status, StatusCode::OK);
     assert!(body.is_array());
-    
+
     ctx.cleanup().await;
 }
 
 #[tokio::test]
 async fn test_create_resource_category_as_admin() {
     let ctx = TestContext::new().await;
-    
+
     let request = create_test_resource_category_request(ctx.category_id);
     let (status, body) = ctx.make_request("POST", "/api/categories", Some(&ctx.admin_auth_header()), Some(request)).await;
-    
+
     assert_eq!(status, StatusCode::CREATED);
     assert_eq!(body["name"], "New Resource Category");
     assert_eq!(body["slug"], "new-resource-category");
-    
+
     ctx.cleanup().await;
 }
 
 #[tokio::test]
 async fn test_create_resource_category_as_user_forbidden() {
     let ctx = TestContext::new().await;
-    
+
     let request = create_test_resource_category_request(ctx.category_id);
     let (status, body) = ctx.make_request("POST", "/api/categories", Some(&ctx.user_auth_header()), Some(request)).await;
-    
+
     assert_eq!(status, StatusCode::FORBIDDEN);
     assert_eq!(body["code"], "FORBIDDEN");
-    
+
     ctx.cleanup().await;
 }
 
 #[tokio::test]
 async fn test_create_resource_category_without_auth() {
     let ctx = TestContext::new().await;
-    
+
     let request = create_test_resource_category_request(ctx.category_id);
     let (status, body) = ctx.make_request("POST", "/api/categories", None, Some(request)).await;
-    
+
     assert_eq!(status, StatusCode::UNAUTHORIZED);
-    
+
     ctx.cleanup().await;
 }
 
 #[tokio::test]
 async fn test_get_resource_category() {
     let ctx = TestContext::new().await;
-    
+
     let (status, body) = ctx.make_request(
-        "GET", 
-        &format!("/api/categories/{}", ctx.resource_category_id), 
-        Some(&ctx.user_auth_header()), 
+        "GET",
+        &format!("/api/categories/{}", ctx.resource_category_id),
+        Some(&ctx.user_auth_header()),
         None
     ).await;
-    
+
     assert_eq!(status, StatusCode::OK);
     assert_eq!(body["id"], ctx.resource_category_id.to_string());
     assert_eq!(body["name"], "Test Resources");
-    
+
     ctx.cleanup().await;
 }
 
 #[tokio::test]
 async fn test_update_resource_category_as_admin() {
     let ctx = TestContext::new().await;
-    
+
     let request = json!({
         "name": "Updated Resource Category",
         "description": "Updated description",
         "sort_order": 20
     });
-    
+
     let (status, body) = ctx.make_request(
-        "PUT", 
-        &format!("/api/categories/{}", ctx.resource_category_id), 
-        Some(&ctx.admin_auth_header()), 
+        "PUT",
+        &format!("/api/categories/{}", ctx.resource_category_id),
+        Some(&ctx.admin_auth_header()),
         Some(request)
     ).await;
-    
+
     assert_eq!(status, StatusCode::OK);
     assert_eq!(body["name"], "Updated Resource Category");
     assert_eq!(body["sort_order"], 20);
-    
+
     ctx.cleanup().await;
 }
 
 #[tokio::test]
 async fn test_delete_resource_category_as_admin() {
     let ctx = TestContext::new().await;
-    
+
     // Create a new resource category to delete
     let request = create_test_resource_category_request(ctx.category_id);
     let (status, body) = ctx.make_request("POST", "/api/categories", Some(&ctx.admin_auth_header()), Some(request)).await;
     assert_eq!(status, StatusCode::CREATED);
     let new_category_id = body["id"].as_str().unwrap();
-    
+
     // Delete it
     let (status, _) = ctx.make_request(
-        "DELETE", 
-        &format!("/api/categories/{}", new_category_id), 
-        Some(&ctx.admin_auth_header()), 
+        "DELETE",
+        &format!("/api/categories/{}", new_category_id),
+        Some(&ctx.admin_auth_header()),
         None
     ).await;
-    
+
     assert_eq!(status, StatusCode::NO_CONTENT);
-    
+
     ctx.cleanup().await;
 }
 
 #[tokio::test]
 async fn test_create_resource() {
     let ctx = TestContext::new().await;
-    
+
     let request = create_test_resource_request(ctx.resource_category_id);
     let (status, body) = ctx.make_request("POST", "/api/categories/resources", Some(&ctx.user_auth_header()), Some(request)).await;
-    
+
     assert_eq!(status, StatusCode::CREATED);
     assert_eq!(body["title"], "Test Resource");
     assert_eq!(body["external_url"], "https://example.com/resource");
     assert_eq!(body["category_id"], ctx.resource_category_id.to_string());
     assert_eq!(body["author_id"], ctx.user_id.to_string());
-    
+
     ctx.cleanup().await;
 }
 
 #[tokio::test]
 async fn test_create_resource_without_external_url_fails() {
     let ctx = TestContext::new().await;
-    
+
     let request = json!({
         "title": "Test Resource",
         "slug": "test-resource",
         "description": "This is a test resource description",
         "category_id": ctx.resource_category_id.to_string(),
     });
-    
+
     let (status, body) = ctx.make_request("POST", "/api/categories/resources", Some(&ctx.user_auth_header()), Some(request)).await;
-    
+
     assert_eq!(status, StatusCode::BAD_REQUEST);
     assert_eq!(body["code"], "VALIDATION_ERROR");
-    
+
     ctx.cleanup().await;
 }
 
 #[tokio::test]
 async fn test_list_resources() {
     let ctx = TestContext::new().await;
-    
+
     // Create a resource first
     let request = create_test_resource_request(ctx.resource_category_id);
     let (status, body) = ctx.make_request("POST", "/api/categories/resources", Some(&ctx.user_auth_header()), Some(request)).await;
     assert_eq!(status, StatusCode::CREATED);
     let resource_id = body["id"].as_str().unwrap();
-    
+
     // List resources
     let (status, body) = ctx.make_request("GET", "/api/categories/resources", Some(&ctx.user_auth_header()), None).await;
-    
+
     assert_eq!(status, StatusCode::OK);
     assert!(body["data"].is_array());
     assert!(body["data"].as_array().unwrap().len() >= 1);
-    
+
     // Check the resource is in the list
     let found = body["data"].as_array().unwrap().iter().any(|r| r["id"] == resource_id);
     assert!(found);
-    
+
     ctx.cleanup().await;
 }
 
 #[tokio::test]
 async fn test_get_resource_by_id() {
     let ctx = TestContext::new().await;
-    
+
     // Create a resource first
     let request = create_test_resource_request(ctx.resource_category_id);
     let (status, body) = ctx.make_request("POST", "/api/categories/resources", Some(&ctx.user_auth_header()), Some(request)).await;
     assert_eq!(status, StatusCode::CREATED);
     let resource_id = body["id"].as_str().unwrap();
-    
+
     // Get resource by ID
     let (status, body) = ctx.make_request(
-        "GET", 
-        &format!("/api/categories/resources/{}", resource_id), 
-        Some(&ctx.user_auth_header()), 
+        "GET",
+        &format!("/api/categories/resources/{}", resource_id),
+        Some(&ctx.user_auth_header()),
         None
     ).await;
-    
+
     assert_eq!(status, StatusCode::OK);
     assert_eq!(body["id"], resource_id);
     assert_eq!(body["title"], "Test Resource");
-    
+
     ctx.cleanup().await;
 }
 
 #[tokio::test]
 async fn test_get_resource_by_slug() {
     let ctx = TestContext::new().await;
-    
+
     // Create a resource first
     let request = create_test_resource_request(ctx.resource_category_id);
     let (status, body) = ctx.make_request("POST", "/api/categories/resources", Some(&ctx.user_auth_header()), Some(request)).await;
     assert_eq!(status, StatusCode::CREATED);
     let resource_slug = body["slug"].as_str().unwrap();
-    
+
     // Get resource by slug
     let (status, body) = ctx.make_request(
-        "GET", 
-        &format!("/api/categories/test-resources/{}", resource_slug), 
-        Some(&ctx.user_auth_header()), 
+        "GET",
+        &format!("/api/categories/test-resources/{}", resource_slug),
+        Some(&ctx.user_auth_header()),
         None
     ).await;
-    
+
     assert_eq!(status, StatusCode::OK);
     assert_eq!(body["slug"], resource_slug);
     assert_eq!(body["title"], "Test Resource");
-    
+
     ctx.cleanup().await;
 }
 
 #[tokio::test]
 async fn test_update_resource_as_author() {
     let ctx = TestContext::new().await;
-    
+
     // Create a resource first
     let request = create_test_resource_request(ctx.resource_category_id);
     let (status, body) = ctx.make_request("POST", "/api/categories/resources", Some(&ctx.user_auth_header()), Some(request)).await;
     assert_eq!(status, StatusCode::CREATED);
     let resource_id = body["id"].as_str().unwrap();
-    
+
     // Update as author
     let update_request = json!({
         "title": "Updated Resource Title",
         "description": "Updated description",
         "external_url": "https://example.com/updated"
     });
-    
+
     let (status, body) = ctx.make_request(
-        "PUT", 
-        &format!("/api/categories/resources/{}", resource_id), 
-        Some(&ctx.user_auth_header()), 
+        "PUT",
+        &format!("/api/categories/resources/{}", resource_id),
+        Some(&ctx.user_auth_header()),
         Some(update_request)
     ).await;
-    
+
     assert_eq!(status, StatusCode::OK);
     assert_eq!(body["title"], "Updated Resource Title");
     assert_eq!(body["external_url"], "https://example.com/updated");
-    
+
     ctx.cleanup().await;
 }
 
 #[tokio::test]
 async fn test_update_resource_as_other_user_forbidden() {
     let ctx = TestContext::new().await;
-    
+
     // Create a resource as admin
     let request = create_test_resource_request(ctx.resource_category_id);
     let (status, body) = ctx.make_request("POST", "/api/categories/resources", Some(&ctx.admin_auth_header()), Some(request)).await;
     assert_eq!(status, StatusCode::CREATED);
     let resource_id = body["id"].as_str().unwrap();
-    
+
     // Try to update as regular user
     let update_request = json!({
         "title": "Hacked Title"
     });
-    
+
     let (status, body) = ctx.make_request(
-        "PUT", 
-        &format!("/api/categories/resources/{}", resource_id), 
-        Some(&ctx.user_auth_header()), 
+        "PUT",
+        &format!("/api/categories/resources/{}", resource_id),
+        Some(&ctx.user_auth_header()),
         Some(update_request)
     ).await;
-    
+
     assert_eq!(status, StatusCode::FORBIDDEN);
     assert_eq!(body["code"], "FORBIDDEN");
-    
+
     ctx.cleanup().await;
 }
 
 #[tokio::test]
 async fn test_delete_resource_as_author() {
     let ctx = TestContext::new().await;
-    
+
     // Create a resource first
     let request = create_test_resource_request(ctx.resource_category_id);
     let (status, body) = ctx.make_request("POST", "/api/categories/resources", Some(&ctx.user_auth_header()), Some(request)).await;
     assert_eq!(status, StatusCode::CREATED);
     let resource_id = body["id"].as_str().unwrap();
-    
+
     // Delete as author
     let (status, _) = ctx.make_request(
-        "DELETE", 
-        &format!("/api/categories/resources/{}", resource_id), 
-        Some(&ctx.user_auth_header()), 
+        "DELETE",
+        &format!("/api/categories/resources/{}", resource_id),
+        Some(&ctx.user_auth_header()),
         None
     ).await;
-    
+
     assert_eq!(status, StatusCode::NO_CONTENT);
-    
+
     ctx.cleanup().await;
 }
 
 #[tokio::test]
 async fn test_resource_versions() {
     let ctx = TestContext::new().await;
-    
+
     // Create a resource first
     let request = create_test_resource_request(ctx.resource_category_id);
     let (status, body) = ctx.make_request("POST", "/api/categories/resources", Some(&ctx.user_auth_header()), Some(request)).await;
     assert_eq!(status, StatusCode::CREATED);
     let resource_id = body["id"].as_str().unwrap();
-    
+
     // List versions (should be empty initially)
     let (status, body) = ctx.make_request(
-        "GET", 
-        &format!("/api/categories/resources/{}/versions", resource_id), 
-        Some(&ctx.user_auth_header()), 
+        "GET",
+        &format!("/api/categories/resources/{}/versions", resource_id),
+        Some(&ctx.user_auth_header()),
         None
     ).await;
-    
+
     assert_eq!(status, StatusCode::OK);
     assert!(body.is_array());
-    
+
     ctx.cleanup().await;
 }
 
 #[tokio::test]
 async fn test_create_resource_version() {
     let ctx = TestContext::new().await;
-    
+
     // Create a resource first
     let request = create_test_resource_request(ctx.resource_category_id);
     let (status, body) = ctx.make_request("POST", "/api/categories/resources", Some(&ctx.user_auth_header()), Some(request)).await;
     assert_eq!(status, StatusCode::CREATED);
     let resource_id = body["id"].as_str().unwrap();
-    
+
     // Create version
     let version_request = json!({
         "version_string": "1.1.0",
@@ -351,111 +351,111 @@ async fn test_create_resource_version() {
         "file_size": 1024000,
         "is_default": true
     });
-    
+
     let (status, body) = ctx.make_request(
-        "POST", 
-        &format!("/api/categories/resources/{}/versions", resource_id), 
-        Some(&ctx.user_auth_header()), 
+        "POST",
+        &format!("/api/categories/resources/{}/versions", resource_id),
+        Some(&ctx.user_auth_header()),
         Some(version_request)
     ).await;
-    
+
     assert_eq!(status, StatusCode::OK);
-    
+
     ctx.cleanup().await;
 }
 
 #[tokio::test]
 async fn test_resource_tags() {
     let ctx = TestContext::new().await;
-    
+
     // Create a resource first
     let request = create_test_resource_request(ctx.resource_category_id);
     let (status, body) = ctx.make_request("POST", "/api/categories/resources", Some(&ctx.user_auth_header()), Some(request)).await;
     assert_eq!(status, StatusCode::CREATED);
     let resource_id = body["id"].as_str().unwrap();
-    
+
     // Add tag
     let tag_request = json!({
         "name": "new-tag"
     });
-    
+
     let (status, body) = ctx.make_request(
-        "POST", 
-        &format!("/api/categories/resources/{}/tags", resource_id), 
-        Some(&ctx.user_auth_header()), 
+        "POST",
+        &format!("/api/categories/resources/{}/tags", resource_id),
+        Some(&ctx.user_auth_header()),
         Some(tag_request)
     ).await;
-    
+
     assert_eq!(status, StatusCode::CREATED);
-    
+
     ctx.cleanup().await;
 }
 
 #[tokio::test]
 async fn test_resource_reviews() {
     let ctx = TestContext::new().await;
-    
+
     // Create a resource first
     let request = create_test_resource_request(ctx.resource_category_id);
     let (status, body) = ctx.make_request("POST", "/api/categories/resources", Some(&ctx.user_auth_header()), Some(request)).await;
     assert_eq!(status, StatusCode::CREATED);
     let resource_id = body["id"].as_str().unwrap();
-    
+
     // Add review
     let review_request = json!({
         "rating": 5,
         "title": "Excellent resource!",
         "content": "This resource helped me a lot. Highly recommended."
     });
-    
+
     let (status, body) = ctx.make_request(
-        "POST", 
-        &format!("/api/categories/resources/{}/reviews", resource_id), 
-        Some(&ctx.user_auth_header()), 
+        "POST",
+        &format!("/api/categories/resources/{}/reviews", resource_id),
+        Some(&ctx.user_auth_header()),
         Some(review_request)
     ).await;
-    
+
     assert_eq!(status, StatusCode::CREATED);
     assert_eq!(body["rating"], 5);
     assert_eq!(body["title"], "Excellent resource!");
-    
+
     ctx.cleanup().await;
 }
 
 #[tokio::test]
 async fn test_resource_review_validation() {
     let ctx = TestContext::new().await;
-    
+
     // Create a resource first
     let request = create_test_resource_request(ctx.resource_category_id);
     let (status, body) = ctx.make_request("POST", "/api/categories/resources", Some(&ctx.user_auth_header()), Some(request)).await;
     assert_eq!(status, StatusCode::CREATED);
     let resource_id = body["id"].as_str().unwrap();
-    
+
     // Invalid rating (too high)
     let review_request = json!({
         "rating": 10,
         "title": "Test",
         "content": "Test content"
     });
-    
+
     let (status, body) = ctx.make_request(
-        "POST", 
-        &format!("/api/categories/resources/{}/reviews", resource_id), 
-        Some(&ctx.user_auth_header()), 
+        "POST",
+        &format!("/api/categories/resources/{}/reviews", resource_id),
+        Some(&ctx.user_auth_header()),
         Some(review_request)
     ).await;
-    
+
     assert_eq!(status, StatusCode::BAD_REQUEST);
     assert_eq!(body["code"], "VALIDATION_ERROR");
-    
+
     ctx.cleanup().await;
 }
 
 #[tokio::test]
 async fn test_resource_search_and_filter() {
     let ctx = TestContext::new().await;
-    
+
     // Create multiple resources
     for i in 1..=3 {
         let request = json!({
@@ -470,25 +470,25 @@ async fn test_resource_search_and_filter() {
         let (status, _) = ctx.make_request("POST", "/api/categories/resources", Some(&ctx.user_auth_header()), Some(request)).await;
         assert_eq!(status, StatusCode::CREATED);
     }
-    
+
     // Search resources
     let (status, body) = ctx.make_request(
-        "GET", 
-        "/api/categories/resources?search=Resource 1", 
-        Some(&ctx.user_auth_header()), 
+        "GET",
+        "/api/categories/resources?search=Resource 1",
+        Some(&ctx.user_auth_header()),
         None
     ).await;
-    
+
     assert_eq!(status, StatusCode::OK);
     assert!(body["data"].is_array());
-    
+
     ctx.cleanup().await;
 }
 
 #[tokio::test]
 async fn test_resource_pagination() {
     let ctx = TestContext::new().await;
-    
+
     // Create multiple resources
     for i in 1..=5 {
         let request = json!({
@@ -502,29 +502,29 @@ async fn test_resource_pagination() {
         let (status, _) = ctx.make_request("POST", "/api/categories/resources", Some(&ctx.user_auth_header()), Some(request)).await;
         assert_eq!(status, StatusCode::CREATED);
     }
-    
+
     // Test pagination
     let (status, body) = ctx.make_request(
-        "GET", 
-        "/api/categories/resources?page=1&per_page=2", 
-        Some(&ctx.user_auth_header()), 
+        "GET",
+        "/api/categories/resources?page=1&per_page=2",
+        Some(&ctx.user_auth_header()),
         None
     ).await;
-    
+
     assert_eq!(status, StatusCode::OK);
     assert_eq!(body["data"].as_array().unwrap().len(), 2);
     assert_eq!(body["page"], 1);
     assert_eq!(body["per_page"], 2);
     let total = body["total"].as_u64().unwrap_or(0);
     assert!(total >= 5);
-    
+
     ctx.cleanup().await;
 }
 
 #[tokio::test]
 async fn test_resource_sorting() {
     let ctx = TestContext::new().await;
-    
+
     // Create resources with different download counts
     for i in 1..=3 {
         let request = json!({
@@ -538,17 +538,17 @@ async fn test_resource_sorting() {
         let (status, _) = ctx.make_request("POST", "/api/categories/resources", Some(&ctx.user_auth_header()), Some(request)).await;
         assert_eq!(status, StatusCode::CREATED);
     }
-    
+
     // Sort by newest
     let (status, body) = ctx.make_request(
-        "GET", 
-        "/api/categories/resources?sort=newest", 
-        Some(&ctx.user_auth_header()), 
+        "GET",
+        "/api/categories/resources?sort=newest",
+        Some(&ctx.user_auth_header()),
         None
     ).await;
-    
+
     assert_eq!(status, StatusCode::OK);
     assert!(body["data"].is_array());
-    
+
     ctx.cleanup().await;
 }

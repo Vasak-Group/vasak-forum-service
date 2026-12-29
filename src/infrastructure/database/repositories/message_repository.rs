@@ -3,7 +3,7 @@ use crate::domain::models::Message;
 pub async fn create_message(pool: &PgPool, conversation_id: Uuid, sender_id: Uuid, recipient_id: Uuid, content: String) -> anyhow::Result<Message> {
     let now = chrono::Utc::now();
     let id = Uuid::new_v4();
-    
+
     let row = sqlx::query(
         r#"
         INSERT INTO messages (id, conversation_id, sender_id, recipient_id, content, is_read, created_at, updated_at)
@@ -19,7 +19,7 @@ pub async fn create_message(pool: &PgPool, conversation_id: Uuid, sender_id: Uui
     .bind(&now)
     .fetch_one(pool)
     .await?;
-    
+
     Ok(Message {
         id,
         conversation_id,
@@ -42,7 +42,7 @@ pub async fn find_messages(pool: &PgPool, conversation_id: Uuid, limit: i64) -> 
     .bind(limit)
     .fetch_all(pool)
     .await?;
-    
+
     Ok(rows.into_iter().map(|r| Message {
         id: r.get("id"),
         conversation_id: r.get("conversation_id"),

@@ -46,7 +46,7 @@ impl UserRepository for SqlxAuthStore {
         .bind(user.updated_at)
         .fetch_one(&self.pool)
         .await?;
-        
+
         Ok(User {
             id: row.get("id"),
             email: row.get("email"),

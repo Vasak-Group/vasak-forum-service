@@ -76,9 +76,9 @@ fn create_test_category(id: Uuid) -> vasak_forum_service::domain::models::Catego
 async fn test_resource_category_repository_crud() {
     let pool = setup_test_db().await;
     let repo = ResourceCategoryRepository::new(pool.clone());
-    
+
     let category_id = Uuid::new_v4();
-    
+
     // Create
     let category = ResourceCategory {
         id: Uuid::new_v4(),
@@ -94,26 +94,26 @@ async fn test_resource_category_repository_crud() {
         created_at: Utc::now(),
         updated_at: Utc::now(),
     };
-    
+
     let created = repo.create(&category).await.unwrap();
     assert_eq!(created.name, "Test Category");
     assert_eq!(created.slug, "test-category");
     assert_eq!(created.category_id, category_id);
     assert_eq!(created.sort_order, 10);
-    
+
     // Find by ID
     let found = repo.find_by_id(created.id).await.unwrap().unwrap();
     assert_eq!(found.id, created.id);
     assert_eq!(found.name, "Test Category");
-    
+
     // Find by slug
     let found = repo.find_by_slug(category_id, "test-category").await.unwrap().unwrap();
     assert_eq!(found.id, created.id);
-    
+
     // List by category
     let categories = repo.list_by_category(category_id, true).await.unwrap();
     assert!(categories.iter().any(|c| c.id == created.id));
-    
+
     // Update
     let update_req = UpdateResourceCategoryRequest {
         name: Some("Updated Category".to_string()),
@@ -123,7 +123,7 @@ async fn test_resource_category_repository_crud() {
         sort_order: Some(20),
         is_active: Some(false),
     };
-    
+
     let updated = repo.update(created.id, &update_req).await.unwrap();
     assert_eq!(updated.name, "Updated Category");
     assert_eq!(updated.description, Some("Updated description".to_string()));
@@ -131,12 +131,12 @@ async fn test_resource_category_repository_crud() {
     assert_eq!(updated.color, Some("#EF4444".to_string()));
     assert_eq!(updated.sort_order, 20);
     assert_eq!(updated.is_active, false);
-    
+
     // Delete
     repo.delete(created.id).await.unwrap();
     let found = repo.find_by_id(created.id).await.unwrap();
     assert!(found.is_none());
-    
+
     pool.close().await;
 }
 
@@ -144,9 +144,9 @@ async fn test_resource_category_repository_crud() {
 async fn test_resource_category_repository_duplicate_slug() {
     let pool = setup_test_db().await;
     let repo = ResourceCategoryRepository::new(pool.clone());
-    
+
     let category_id = Uuid::new_v4();
-    
+
     let category1 = ResourceCategory {
         id: Uuid::new_v4(),
         category_id,
@@ -161,9 +161,9 @@ async fn test_resource_category_repository_duplicate_slug() {
         created_at: Utc::now(),
         updated_at: Utc::now(),
     };
-    
+
     repo.create(&category1).await.unwrap();
-    
+
     let category2 = ResourceCategory {
         id: Uuid::new_v4(),
         category_id,
@@ -178,11 +178,11 @@ async fn test_resource_category_repository_duplicate_slug() {
         created_at: Utc::now(),
         updated_at: Utc::now(),
     };
-    
+
     let result = repo.create(&category2).await;
     assert!(result.is_err());
     assert!(result.unwrap_err().to_string().contains("duplicate"));
-    
+
     pool.close().await;
 }
 
@@ -191,7 +191,7 @@ async fn test_resource_repository_crud() {
     let pool = setup_test_db().await;
     let repo = ResourceRepository::new(pool.clone());
     let cat_repo = ResourceCategoryRepository::new(pool.clone());
-    
+
     // Create user and category first
     let user_id = Uuid::new_v4();
     let user = create_test_user(user_id);
@@ -204,12 +204,12 @@ async fn test_resource_repository_crud() {
     let auth_service = std::sync::Arc::new(vasak_forum_service::infrastructure::auth::AuthService::new(jwt_config));
     let user_service = vasak_forum_service::application::services::UserService::new(pool.clone(), auth_service);
     user_service.create(&user).await.unwrap();
-    
+
     let category_id = Uuid::new_v4();
     let cat = create_test_category(category_id);
     let cat_service = vasak_forum_service::application::services::CategoryService::new(pool.clone());
     cat_service.create(&cat).await.unwrap();
-    
+
     // Create resource category
     let resource_category = ResourceCategory {
         id: Uuid::new_v4(),
@@ -226,7 +226,7 @@ async fn test_resource_repository_crud() {
         updated_at: Utc::now(),
     };
     cat_repo.create(&resource_category).await.unwrap();
-    
+
     // Create resource
     let resource = Resource {
         id: Uuid::new_v4(),
@@ -248,28 +248,28 @@ async fn test_resource_repository_crud() {
         created_at: Utc::now(),
         updated_at: Utc::now(),
     };
-    
+
     let created = repo.create(&resource).await.unwrap();
     assert_eq!(created.title, "Test Resource");
     assert_eq!(created.external_url, "https://example.com/resource");
     assert_eq!(created.author_id, user_id);
     assert_eq!(created.category_id, resource_category.id);
-    
+
     // Find by ID
     let found = repo.find_by_id(created.id).await.unwrap().unwrap();
     assert_eq!(found.resource.id, created.id);
     assert_eq!(found.resource.title, "Test Resource");
     assert_eq!(found.author_username, user.username);
-    
+
     // Find by slug
     let found = repo.find_by_slug("resource-test-cat", "test-resource").await.unwrap().unwrap();
     assert_eq!(found.resource.id, created.id);
-    
+
     // List resources
     let pagination = PaginationParams::default();
     let response = repo.list(Some(resource_category.id), &pagination, None, None).await.unwrap();
     assert!(response.data.iter().any(|r| r.resource.id == created.id));
-    
+
     // Update
     let update_req = UpdateResourceRequest {
         title: Some("Updated Resource".to_string()),
@@ -283,19 +283,19 @@ async fn test_resource_repository_crud() {
         is_active: None,
         tags: None,
     };
-    
+
     let updated = repo.update(created.id, &update_req).await.unwrap();
     assert_eq!(updated.resource.title, "Updated Resource");
     assert_eq!(updated.resource.description, "Updated description");
     assert_eq!(updated.resource.external_url, "https://example.com/updated");
     assert_eq!(updated.resource.version, Some("2.0.0".to_string()));
     assert_eq!(updated.resource.is_featured, true);
-    
+
     // Delete
     repo.delete(created.id).await.unwrap();
     let found = repo.find_by_id(created.id).await.unwrap();
     assert!(found.is_none());
-    
+
     pool.close().await;
 }
 
@@ -305,7 +305,7 @@ async fn test_resource_version_repository_crud() {
     let repo = ResourceVersionRepository::new(pool.clone());
     let res_repo = ResourceRepository::new(pool.clone());
     let cat_repo = ResourceCategoryRepository::new(pool.clone());
-    
+
     // Setup user, category, resource
     let user_id = Uuid::new_v4();
     let user = create_test_user(user_id);
@@ -318,12 +318,12 @@ async fn test_resource_version_repository_crud() {
     let auth_service = std::sync::Arc::new(vasak_forum_service::infrastructure::auth::AuthService::new(jwt_config));
     let user_service = vasak_forum_service::application::services::UserService::new(pool.clone(), auth_service);
     user_service.create(&user).await.unwrap();
-    
+
     let category_id = Uuid::new_v4();
     let cat = create_test_category(category_id);
     let cat_service = vasak_forum_service::application::services::CategoryService::new(pool.clone());
     cat_service.create(&cat).await.unwrap();
-    
+
     let resource_category = ResourceCategory {
         id: Uuid::new_v4(),
         category_id,
@@ -339,7 +339,7 @@ async fn test_resource_version_repository_crud() {
         updated_at: Utc::now(),
     };
     cat_repo.create(&resource_category).await.unwrap();
-    
+
     let resource = Resource {
         id: Uuid::new_v4(),
         category_id: resource_category.id,
@@ -361,7 +361,7 @@ async fn test_resource_version_repository_crud() {
         updated_at: Utc::now(),
     };
     res_repo.create(&resource).await.unwrap();
-    
+
     // Create version
     let version = ResourceVersion {
         id: Uuid::new_v4(),
@@ -374,20 +374,20 @@ async fn test_resource_version_repository_crud() {
         created_at: Utc::now(),
         updated_at: Utc::now(),
     };
-    
+
     let created = repo.create(&version).await.unwrap();
     assert_eq!(created.version_string, "1.0.0");
     assert_eq!(created.changelog, Some("Initial release".to_string()));
     assert_eq!(created.is_default, true);
-    
+
     // Find by ID
     let found = repo.find_by_id(created.id).await.unwrap().unwrap();
     assert_eq!(found.id, created.id);
-    
+
     // List by resource
     let versions = repo.list_by_resource(resource.id).await.unwrap();
     assert!(versions.iter().any(|v| v.id == created.id));
-    
+
     // Update
     let update_req = ResourceVersionRequest {
         version_string: "1.0.1".to_string(),
@@ -396,20 +396,20 @@ async fn test_resource_version_repository_crud() {
         file_size: None,
         is_default: Some(false),
     };
-    
+
     let updated = repo.update(created.id, &update_req).await.unwrap();
     assert_eq!(updated.version_string, "1.0.1");
     assert_eq!(updated.changelog, Some("Bug fix".to_string()));
     assert_eq!(updated.is_default, false);
-    
+
     // Unset default versions
     repo.unset_default_versions(resource.id).await.unwrap();
-    
+
     // Delete
     repo.delete(created.id).await.unwrap();
     let found = repo.find_by_id(created.id).await.unwrap();
     assert!(found.is_none());
-    
+
     pool.close().await;
 }
 
@@ -419,7 +419,7 @@ async fn test_resource_review_repository_crud() {
     let repo = ResourceReviewRepository::new(pool.clone());
     let res_repo = ResourceRepository::new(pool.clone());
     let cat_repo = ResourceCategoryRepository::new(pool.clone());
-    
+
     // Setup user, category, resource
     let user_id = Uuid::new_v4();
     let user = create_test_user(user_id);
@@ -432,12 +432,12 @@ async fn test_resource_review_repository_crud() {
     let auth_service = std::sync::Arc::new(vasak_forum_service::infrastructure::auth::AuthService::new(jwt_config));
     let user_service = vasak_forum_service::application::services::UserService::new(pool.clone(), auth_service);
     user_service.create(&user).await.unwrap();
-    
+
     let category_id = Uuid::new_v4();
     let cat = create_test_category(category_id);
     let cat_service = vasak_forum_service::application::services::CategoryService::new(pool.clone());
     cat_service.create(&cat).await.unwrap();
-    
+
     let resource_category = ResourceCategory {
         id: Uuid::new_v4(),
         category_id,
@@ -453,7 +453,7 @@ async fn test_resource_review_repository_crud() {
         updated_at: Utc::now(),
     };
     cat_repo.create(&resource_category).await.unwrap();
-    
+
     let resource = Resource {
         id: Uuid::new_v4(),
         category_id: resource_category.id,
@@ -475,7 +475,7 @@ async fn test_resource_review_repository_crud() {
         updated_at: Utc::now(),
     };
     res_repo.create(&resource).await.unwrap();
-    
+
     // Create review
     let review = ResourceReview {
         id: Uuid::new_v4(),
@@ -491,42 +491,42 @@ async fn test_resource_review_repository_crud() {
         author_avatar_url: None,
         author_display_name: user.display_name.clone(),
     };
-    
+
     let created = repo.create(&review).await.unwrap();
     assert_eq!(created.rating, 5);
     assert_eq!(created.title, "Excellent!");
     assert_eq!(created.author_id, user_id);
     assert_eq!(created.resource_id, resource.id);
-    
+
     // Find by ID
     let found = repo.find_by_id(created.id).await.unwrap().unwrap();
     assert_eq!(found.id, created.id);
     assert_eq!(found.author_username, user.username);
-    
+
     // Find by resource and author
     let found = repo.find_by_resource_and_author(resource.id, user_id).await.unwrap().unwrap();
     assert_eq!(found.id, created.id);
-    
+
     // List by resource
     let reviews = repo.list_by_resource(resource.id).await.unwrap();
     assert!(reviews.iter().any(|r| r.id == created.id));
-    
+
     // Update
     let update_req = ResourceReviewRequest {
         rating: 4,
         title: "Good".to_string(),
         content: "Updated content".to_string(),
     };
-    
+
     let updated = repo.update(created.id, &update_req).await.unwrap();
     assert_eq!(updated.rating, 4);
     assert_eq!(updated.title, "Good");
     assert_eq!(updated.content, "Updated content");
-    
+
     // Delete
     repo.delete(created.id).await.unwrap();
     let found = repo.find_by_id(created.id).await.unwrap();
     assert!(found.is_none());
-    
+
     pool.close().await
 }

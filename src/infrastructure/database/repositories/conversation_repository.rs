@@ -4,7 +4,7 @@ use sqlx::PgPool;
 pub async fn create_conversation(pool: &PgPool, subject: Option<String>) -> anyhow::Result<Conversation> {
     let now = chrono::Utc::now();
     let id = Uuid::new_v4();
-    
+
     let row = sqlx::query(
         r#"
         INSERT INTO conversations (id, subject, is_active, last_message_at, created_at, updated_at)
@@ -17,7 +17,7 @@ pub async fn create_conversation(pool: &PgPool, subject: Option<String>) -> anyh
     .bind(&now)
     .fetch_one(pool)
     .await?;
-    
+
     Ok(Conversation {
         id,
         subject,
@@ -40,7 +40,7 @@ pub async fn find_conversations_by_user(pool: &PgPool, user_id: Uuid) -> anyhow:
     .bind(user_id)
     .fetch_all(pool)
     .await?;
-    
+
     Ok(rows.into_iter().map(|r| Conversation {
         id: r.get("id"),
         subject: r.get("subject"),

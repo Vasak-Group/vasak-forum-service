@@ -16,7 +16,7 @@ use validator::Validate;
 async fn test_resource_category_service_create_validation() {
     let category_id = Uuid::new_v4();
     let actor_id = Uuid::new_v4();
-    
+
     let request = CreateResourceCategoryRequest {
         name: "Test Category".to_string(),
         slug: "test-category".to_string(),
@@ -29,7 +29,7 @@ async fn test_resource_category_service_create_validation() {
 
     // Verify the request validates
     assert!(request.validate().is_ok());
-    
+
     assert_eq!(request.name, "Test Category");
     assert_eq!(request.slug, "test-category");
     assert_eq!(request.category_id, category_id);

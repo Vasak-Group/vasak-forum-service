@@ -827,7 +827,7 @@ impl ThreadService {
 
         // Get updated options with user vote status
         let updated_options = self.thread_repo.get_poll_options(thread_id).await?;
-        
+
         // Check user's vote
         let user_vote = self.thread_repo.get_user_poll_vote(thread_id, user_id).await?;
 
@@ -864,7 +864,7 @@ impl ThreadService {
 
     pub async fn get_poll_results(&self, thread_id: Uuid, user_id: Option<Uuid>) -> Result<PollResults> {
         let poll_options = self.thread_repo.get_poll_options(thread_id).await?;
-        
+
         let total_votes: i64 = poll_options.iter().map(|o| o.vote_count).sum();
         let options = poll_options
             .into_iter()
@@ -1025,12 +1025,12 @@ impl ThreadService {
     async fn ensure_unique_slug(repo: &ThreadRepository, base_slug: String) -> Result<String> {
         let mut slug = base_slug.clone();
         let mut counter = 1;
-        
+
         while repo.find_by_slug_only(&slug).await?.is_some() {
             slug = format!("{}-{}", base_slug, counter);
             counter += 1;
         }
-        
+
         Ok(slug)
     }
 }

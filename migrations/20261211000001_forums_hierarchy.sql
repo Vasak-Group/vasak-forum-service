@@ -107,7 +107,7 @@ CREATE TRIGGER trigger_posts_forum_stats
 
 -- 7. Create default forums for existing categories
 INSERT INTO forums (id, category_id, name, slug, description, icon, color, sort_order)
-SELECT 
+SELECT
     gen_random_uuid(),
     c.id,
     c.name,
