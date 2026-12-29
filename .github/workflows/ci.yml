@@ -52,9 +52,13 @@ jobs:
 
       - name: Cargo Check (fast, no build)
         run: cargo check --workspace
+        env:
+          DATABASE_URL: postgres://postgres:postgres@localhost:5432/vasak_forum_test
 
       - name: Cargo Clippy
         run: cargo clippy --all-targets -- -D warnings
+        env:
+          DATABASE_URL: postgres://postgres:postgres@localhost:5432/vasak_forum_test
 
   # 2. Full build and test - comprehensive validation
   build-and-test:
