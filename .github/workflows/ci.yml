@@ -73,6 +73,11 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-cargo-
 
+      - name: Initialize and run database migrations
+        run: sqlx migrate run
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+
       - name: Backend Check
         run: cargo check --workspace
         env:
