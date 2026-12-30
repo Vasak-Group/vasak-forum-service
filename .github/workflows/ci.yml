@@ -8,6 +8,9 @@ on:
 
 env:
   CARGO_TERM_COLOR: always
+  # Las queries sqlx (macros) se validan contra el cache offline en .sqlx/.
+  # Así el workspace compila sin DATABASE_URL: la DB solo se usa en ejecución.
+  SQLX_OFFLINE: "true"
 
 jobs:
   # 1. Quick checks - fast feedback for small PRs
@@ -20,9 +23,8 @@ jobs:
 
       # Setup Rust
       - name: Setup Rust
-        uses: actions-rs/toolchain@v1
+        uses: dtolnay/rust-toolchain@stable
         with:
-          toolchain: stable
           components: clippy, rustfmt
 
       # Cache Cargo
@@ -53,9 +55,8 @@ jobs:
       - uses: actions/checkout@v4
 
       - name: Setup Rust (full)
-        uses: actions-rs/toolchain@v1
+        uses: dtolnay/rust-toolchain@stable
         with:
-          toolchain: stable
           components: clippy, rustfmt
 
       - name: Cache Cargo (restore)

@@ -1,7 +1,7 @@
 //! Repository traits for the authentication module.
 
 use crate::domain::{
-    AdminUser, PaginatedResponse, PaginationParams, UpdateUserRequest, User, UserProfile, UserRole,
+    AdminUser, PaginatedResponse, PaginationParams, User, UserProfile, UserRole,
 };
 use anyhow::Result;
 use async_trait::async_trait;

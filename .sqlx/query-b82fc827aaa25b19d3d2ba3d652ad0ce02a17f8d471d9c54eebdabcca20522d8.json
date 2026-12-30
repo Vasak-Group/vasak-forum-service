@@ -1,0 +1,18 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            INSERT INTO user_boosters (user_id, modifier_id, activated_at, expires_at, uses_remaining)\n            VALUES ($1, $2, $3, $4, $5)\n            ON CONFLICT (user_id, modifier_id) DO UPDATE SET\n                activated_at = EXCLUDED.activated_at,\n                expires_at = EXCLUDED.expires_at,\n                uses_remaining = EXCLUDED.uses_remaining\n            ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Timestamptz",
+        "Timestamptz",
+        "Int4"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "b82fc827aaa25b19d3d2ba3d652ad0ce02a17f8d471d9c54eebdabcca20522d8"
+}

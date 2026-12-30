@@ -2,22 +2,20 @@
 
 use crate::domain::{
     Achievement, AchievementTier, ActivityResult, GamificationConfig, GamificationRank,
-    SpecialRank, UnlockedAchievement, UserAchievement, UserBooster, UserGamificationProfile,
-    XpModifier, XpSourceType, XpTransaction,
+    SpecialRank, UnlockedAchievement, UserGamificationProfile, XpSourceType, XpTransaction,
 };
 use crate::events::GamificationEvent;
 use crate::repository::sqlx_store::SqlxGamificationStore;
 use crate::repository::{
-    AchievementRepository, GamificationConfigRepository, GamificationRankRepository,
-    SpecialRankRepository, UserAchievementRepository, UserBoosterRepository,
-    UserGamificationProfileRepository, XpModifierRepository, XpTransactionRepository,
+    GamificationRankRepository,
+    SpecialRankRepository,
+    UserGamificationProfileRepository, XpTransactionRepository,
 };
-use anyhow::{anyhow, Result};
+use anyhow::Result;
 use bigdecimal::BigDecimal;
 use chrono::{DateTime, Utc};
 use std::str::FromStr;
 use std::sync::Arc;
-use tracing::{debug, info, warn};
 use uuid::Uuid;
 
 /// Main gamification engine trait for external use
@@ -168,6 +166,7 @@ impl GamificationEngineImpl {
         Ok(multiplier.min(10.0_f64))
     }
 
+    #[allow(clippy::too_many_arguments)]
     async fn record_transaction(
         &self,
         user_id: Uuid,
@@ -195,6 +194,7 @@ impl GamificationEngineImpl {
         self.store.insert(&tx).await
     }
 
+    #[allow(clippy::too_many_arguments)]
     async fn process_xp_gain(
         &self,
         user_id: Uuid,
@@ -222,7 +222,7 @@ impl GamificationEngineImpl {
         .await?;
 
         // Update user profile
-        let mut profile = self.store.add_xp(user_id, final_xp).await?;
+        let profile = self.store.add_xp(user_id, final_xp).await?;
 
         // Check level up
         let config = self.config().await?;
@@ -255,6 +255,7 @@ impl GamificationEngineImpl {
         })
     }
 
+    #[allow(clippy::too_many_arguments)]
     async fn process_karma_gain(
         &self,
         user_id: Uuid,
@@ -605,7 +606,7 @@ impl GamificationEngine for GamificationEngineImpl {
                             XpSourceType::Activity,
                             Some(crate::domain::ActivityType::ReceiveLike),
                             Some(reference_id),
-                            format!("Me gusta recibido en {}", ref_label).into(),
+                            format!("Me gusta recibido en {}", ref_label),
                             None,
                             multiplier,
                         )

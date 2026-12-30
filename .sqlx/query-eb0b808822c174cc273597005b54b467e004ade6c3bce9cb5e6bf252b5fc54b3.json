@@ -1,0 +1,94 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            SELECT id, slug, name, description, icon_url, is_secret,\n                   trigger_type as \"trigger_type: _\", trigger_value,\n                   tier_config, xp_reward, sort_order, created_at, updated_at\n            FROM achievements\n            WHERE id = $1\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "slug",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 2,
+        "name": "name",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 3,
+        "name": "description",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 4,
+        "name": "icon_url",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 5,
+        "name": "is_secret",
+        "type_info": "Bool"
+      },
+      {
+        "ordinal": 6,
+        "name": "trigger_type: _",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 7,
+        "name": "trigger_value",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 8,
+        "name": "tier_config",
+        "type_info": "Jsonb"
+      },
+      {
+        "ordinal": 9,
+        "name": "xp_reward",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 10,
+        "name": "sort_order",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 11,
+        "name": "created_at",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 12,
+        "name": "updated_at",
+        "type_info": "Timestamptz"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      true,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "eb0b808822c174cc273597005b54b467e004ade6c3bce9cb5e6bf252b5fc54b3"
+}

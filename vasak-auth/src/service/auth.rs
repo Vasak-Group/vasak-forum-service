@@ -2,11 +2,9 @@
 
 use crate::domain::{Claims, JwtConfig, TokenType, User};
 use anyhow::{anyhow, Result};
-use argon2::{Argon2, PasswordHash, PasswordHasher, PasswordVerifier};
+use argon2::{Argon2, PasswordHash, PasswordVerifier};
 use chrono::{Duration, Utc};
 use jsonwebtoken::{decode, encode, Algorithm, DecodingKey, EncodingKey, Header, Validation};
-use std::sync::Arc;
-use uuid::Uuid;
 
 /// Authentication service for JWT and password operations
 pub struct AuthService {

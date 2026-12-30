@@ -1,0 +1,65 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            SELECT user_id, achievement_id, current_tier as \"current_tier: _\",\n                   progress, bronze_unlocked_at, silver_unlocked_at,\n                   gold_unlocked_at, updated_at\n            FROM user_achievements\n            WHERE user_id = $1 AND achievement_id = $2\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "user_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "achievement_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 2,
+        "name": "current_tier: _",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 3,
+        "name": "progress",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 4,
+        "name": "bronze_unlocked_at",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 5,
+        "name": "silver_unlocked_at",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 6,
+        "name": "gold_unlocked_at",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 7,
+        "name": "updated_at",
+        "type_info": "Timestamptz"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      true,
+      true,
+      true,
+      false
+    ]
+  },
+  "hash": "faa5cce5c4f982a1cb66c0982c816cd56e98848982892f77a276d1466ae82c10"
+}

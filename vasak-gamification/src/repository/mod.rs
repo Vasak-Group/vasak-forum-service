@@ -6,8 +6,7 @@ use chrono::{DateTime, Utc};
 use uuid::Uuid;
 
 use crate::domain::{
-    Achievement, ActivityResult, GamificationConfig, GamificationRank, SpecialRank,
-    UnlockedAchievement, UserAchievement, UserBooster, UserGamificationProfile, XpModifier,
+    Achievement, GamificationConfig, GamificationRank, SpecialRank, UserAchievement, UserBooster, UserGamificationProfile, XpModifier,
     XpTransaction,
 };
 

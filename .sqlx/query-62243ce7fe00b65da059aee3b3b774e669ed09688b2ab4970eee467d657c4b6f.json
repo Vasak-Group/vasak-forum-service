@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            UPDATE achievements\n            SET name = $2, description = $3, icon_url = $4, is_secret = $5,\n                trigger_type = $6, trigger_value = $7, tier_config = $8,\n                xp_reward = $9, sort_order = $10, updated_at = NOW()\n            WHERE id = $1\n            ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Text",
+        "Text",
+        "Bool",
+        "Text",
+        "Int8",
+        "Jsonb",
+        "Int8",
+        "Int4"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "62243ce7fe00b65da059aee3b3b774e669ed09688b2ab4970eee467d657c4b6f"
+}

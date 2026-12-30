@@ -1,6 +1,6 @@
 //! SQLx implementation of authentication repositories.
 
-use crate::domain::{AdminUser, PaginatedResponse, PaginationParams, User, UserProfile, UserRole};
+use crate::domain::{User, UserRole};
 use crate::repo::UserRepository;
 use anyhow::Result;
 use sqlx::{PgPool, Row};
