@@ -66,8 +66,8 @@ jobs:
 
           SERVICE_NAME='${{ secrets.VASAK_COMMUNITY_BACKEND_SERVICE_NAME }}'
           SERVICE_DIR='${{ secrets.VASAK_COMMUNITY_BACKEND_SERVICE_PATH }}'
-          # El binario en el VPS se llama 'vasak-forum' (lo que apunta el ExecStart).
-          DEST="${SERVICE_DIR%/}/vasak-forum"
+          # El binario en el VPS se llama 'forum-service' (lo que apunta el ExecStart del unit).
+          DEST="${SERVICE_DIR%/}/forum-service"
 
           # Backup del binario anterior por si hace falta rollback manual.
           if [ -f "$DEST" ]; then
