@@ -1,0 +1,96 @@
+name: Deploy on Release
+
+# Se dispara al PUBLICAR un release en GitHub (no en draft/prerelease edit).
+# Compila el binario en el runner y lo despliega por SSH al VPS (aaPanel),
+# reiniciando el servicio. Ningun secreto queda en el codigo: todo via secrets.
+on:
+  release:
+    types: [published]
+
+env:
+  CARGO_TERM_COLOR: always
+  # Mismo modo que el CI: las queries sqlx se validan contra el cache offline (.sqlx/).
+  SQLX_OFFLINE: "true"
+
+# Evita deploys solapados si se publican dos releases seguidos.
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: ${{ runner.os }}-cargo-${{ hashFiles('**/Cargo.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-cargo-
+
+      - name: Build release binary
+        run: cargo build --release --bin vasak-forum-service
+
+      - name: Configurar clave SSH
+        run: |
+          mkdir -p ~/.ssh
+          printf '%s\n' "${{ secrets.VASAK_COMMUNITY_DEPLOY_SSH_PRIVATE_KEY }}" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+
+      - name: Subir binario al VPS
+        run: |
+          scp -i ~/.ssh/deploy_key -o StrictHostKeyChecking=accept-new \
+            target/release/vasak-forum-service \
+            "${{ secrets.VASAK_COMMUNITY_VPS_USER }}@${{ secrets.VASAK_COMMUNITY_VPS_IP }}:/tmp/vasak-forum-service.new"
+
+      - name: Deploy y reinicio del servicio
+        run: |
+          ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=accept-new \
+            "${{ secrets.VASAK_COMMUNITY_VPS_USER }}@${{ secrets.VASAK_COMMUNITY_VPS_IP }}" \
+            "SERVICE_NAME='${{ secrets.VASAK_COMMUNITY_BACKEND_SERVICE_NAME }}' SERVICE_PATH='${{ secrets.VASAK_COMMUNITY_BACKEND_SERVICE_PATH }}' bash -s" <<'DEPLOY'
+          set -euo pipefail
+
+          # SERVICE_PATH puede ser la carpeta del servicio o la ruta completa del binario.
+          if [ -d "$SERVICE_PATH" ]; then
+            DEST="$SERVICE_PATH/vasak-forum-service"
+          else
+            DEST="$SERVICE_PATH"
+          fi
+
+          # Backup del binario anterior por si hace falta rollback manual.
+          if [ -f "$DEST" ]; then
+            cp -f "$DEST" "$DEST.bak"
+          fi
+
+          mkdir -p "$(dirname "$DEST")"
+          mv -f /tmp/vasak-forum-service.new "$DEST"
+          chmod +x "$DEST"
+
+          # Reinicio del servicio via systemd.
+          echo ">> Reiniciando via systemd: $SERVICE_NAME"
+          systemctl restart "$SERVICE_NAME"
+
+          # Verifica que haya quedado activo; si no, falla el deploy.
+          if ! systemctl is-active --quiet "$SERVICE_NAME"; then
+            echo "ERROR: '$SERVICE_NAME' no quedo activo tras el restart." >&2
+            systemctl --no-pager status "$SERVICE_NAME" | head -20 >&2 || true
+            exit 1
+          fi
+
+          echo ">> Deploy OK -> $DEST (servicio $SERVICE_NAME activo)"
+          DEPLOY
+
+      - name: Limpiar clave SSH
+        if: always()
+        run: rm -f ~/.ssh/deploy_key
