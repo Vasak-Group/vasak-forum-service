@@ -6,6 +6,7 @@ name: Deploy on Release
 on:
   release:
     types: [published]
+  workflow_dispatch: {}
 
 env:
   CARGO_TERM_COLOR: always
@@ -56,17 +57,17 @@ jobs:
 
       - name: Deploy y reinicio del servicio
         run: |
+          # El script remoto corre por sudo porque el destino (/www/wwwroot/...) es
+          # de aaPanel (dueño www) y el restart de systemd necesita privilegios.
           ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=accept-new \
             "${{ secrets.VASAK_COMMUNITY_VPS_USER }}@${{ secrets.VASAK_COMMUNITY_VPS_IP }}" \
-            "SERVICE_NAME='${{ secrets.VASAK_COMMUNITY_BACKEND_SERVICE_NAME }}' SERVICE_PATH='${{ secrets.VASAK_COMMUNITY_BACKEND_SERVICE_PATH }}' bash -s" <<'DEPLOY'
+            "sudo bash -s" <<'DEPLOY'
           set -euo pipefail
 
-          # SERVICE_PATH puede ser la carpeta del servicio o la ruta completa del binario.
-          if [ -d "$SERVICE_PATH" ]; then
-            DEST="$SERVICE_PATH/vasak-forum-service"
-          else
-            DEST="$SERVICE_PATH"
-          fi
+          SERVICE_NAME='${{ secrets.VASAK_COMMUNITY_BACKEND_SERVICE_NAME }}'
+          SERVICE_DIR='${{ secrets.VASAK_COMMUNITY_BACKEND_SERVICE_PATH }}'
+          # El binario en el VPS se llama 'vasak-forum' (lo que apunta el ExecStart).
+          DEST="${SERVICE_DIR%/}/vasak-forum"
 
           # Backup del binario anterior por si hace falta rollback manual.
           if [ -f "$DEST" ]; then
@@ -77,9 +78,9 @@ jobs:
           mv -f /tmp/vasak-forum-service.new "$DEST"
           chmod +x "$DEST"
 
-          # Reinicio del servicio via systemd.
+          # Reinicio del servicio via systemd (este script ya corre como root).
           echo ">> Reiniciando via systemd: $SERVICE_NAME"
-          sudo systemctl restart "$SERVICE_NAME"
+          systemctl restart "$SERVICE_NAME"
 
           # Verifica que haya quedado activo; si no, falla el deploy.
           if ! systemctl is-active --quiet "$SERVICE_NAME"; then
