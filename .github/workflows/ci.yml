@@ -39,13 +39,9 @@ jobs:
 
       - name: Cargo Check (fast, no build)
         run: cargo check --workspace
-        env:
-          DATABASE_URL: ${{ secrets.DATABASE_URL }}
 
       - name: Cargo Clippy
         run: cargo clippy --all-targets -- -D warnings
-        env:
-          DATABASE_URL: ${{ secrets.DATABASE_URL }}
 
   # 2. Full build and test - comprehensive validation
   build-and-test:
@@ -73,20 +69,8 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-cargo-
 
-      - name: Backend Check
-        run: cargo check --workspace
-        env:
-          DATABASE_URL: ${{ secrets.DATABASE_URL }}
-
-      - name: Backend Clippy
-        run: cargo clippy --all-targets -- -D warnings
-        env:
-          DATABASE_URL: ${{ secrets.DATABASE_URL }}
-
       - name: Backend Build Release
         run: cargo build --release --bin vasak-forum-service
-        env:
-          DATABASE_URL: ${{ secrets.DATABASE_URL }}
 
       - name: Upload Backend Artifact
         uses: actions/upload-artifact@v4
