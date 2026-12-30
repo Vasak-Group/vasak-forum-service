@@ -49,11 +49,15 @@ jobs:
           printf '%s\n' "${{ secrets.VASAK_COMMUNITY_DEPLOY_SSH_PRIVATE_KEY }}" > ~/.ssh/deploy_key
           chmod 600 ~/.ssh/deploy_key
 
-      - name: Subir binario al VPS
+      - name: Subir binario y config al VPS
         run: |
           scp -i ~/.ssh/deploy_key -o StrictHostKeyChecking=accept-new \
             target/release/vasak-forum-service \
             "${{ secrets.VASAK_COMMUNITY_VPS_USER }}@${{ secrets.VASAK_COMMUNITY_VPS_IP }}:/tmp/vasak-forum-service.new"
+          # La app lee su config de ./config/*.toml (default.toml tiene los valores base).
+          scp -i ~/.ssh/deploy_key -o StrictHostKeyChecking=accept-new -r \
+            config \
+            "${{ secrets.VASAK_COMMUNITY_VPS_USER }}@${{ secrets.VASAK_COMMUNITY_VPS_IP }}:/tmp/vasak-forum-config"
 
       - name: Deploy y reinicio del servicio
         run: |
@@ -77,6 +81,12 @@ jobs:
           mkdir -p "$(dirname "$DEST")"
           mv -f /tmp/vasak-forum-service.new "$DEST"
           chmod +x "$DEST"
+
+          # Config de la app: la busca en ./config relativo al WorkingDirectory del unit.
+          # Se sobreescriben los .toml del repo; no se borran archivos extra del VPS.
+          mkdir -p "${SERVICE_DIR%/}/config"
+          cp -f /tmp/vasak-forum-config/*.toml "${SERVICE_DIR%/}/config/"
+          rm -rf /tmp/vasak-forum-config
 
           # Reinicio del servicio via systemd (este script ya corre como root).
           # daemon-reload por si cambio el unit file.
