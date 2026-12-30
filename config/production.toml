@@ -1,0 +1,8 @@
+# Overrides de producción (se cargan cuando APP_ENV=production, encima de default.toml).
+# Los secretos (DATABASE_URL, JWT, etc.) NO van acá: se inyectan por variables de
+# entorno APP_*__* desde el systemd unit. Acá solo config no sensible de prod.
+
+[cors]
+# La web se sirve en community.vasak.net.ar y llama a la API en ws.vasak.net.ar
+# (cross-origin), así que hay que permitir explícitamente ese origen.
+allowed_origins = ["https://community.vasak.net.ar"]
