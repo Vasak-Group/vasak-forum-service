@@ -1,3 +1,6 @@
+#![allow(dead_code)]
+#![allow(clippy::too_many_arguments)]
+
 use std::sync::Arc;
 use tokio::signal;
 use tracing::info;
@@ -19,7 +22,7 @@ use presentation::middleware::apply_layers;
 use presentation::routes::create_router;
 
 use vasak_gamification::{
-    engine::{GamificationEngine, GamificationEngineImpl},
+    engine::GamificationEngineImpl,
     events::NoopEventPublisher,
     repository::sqlx_store::SqlxGamificationStore,
 };

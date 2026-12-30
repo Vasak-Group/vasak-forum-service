@@ -47,7 +47,7 @@ impl MemoryCache {
     fn is_expired(&self, entry: &CacheEntry) -> bool {
         entry
             .expires_at
-            .map_or(false, |exp| std::time::Instant::now() > exp)
+            .is_some_and(|exp| std::time::Instant::now() > exp)
     }
 
     /// Get a value from cache (updates stats)
@@ -91,6 +91,7 @@ impl MemoryCache {
                 expires_at,
             },
         );
+        let mut stats = self.stats.write().await;
         stats.sets += 1;
         Ok(())
     }

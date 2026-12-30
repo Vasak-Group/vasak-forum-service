@@ -31,22 +31,27 @@ pub struct User {
     pub streak_days: i32,
     pub streak_frozen: Option<bool>,
     pub last_activity_at: Option<DateTime<Utc>>,
+    // Karma (gamification)
+    pub karma: i64,
+    // Warning/moderation system
+    pub warning_level: String,
+    pub warning_count: i32,
+    // Presence (online status)
+    pub is_online: bool,
+    pub last_seen_at: Option<DateTime<Utc>>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, sqlx::Type, ToSchema)]
 #[serde(rename_all = "lowercase")]
 #[sqlx(type_name = "user_role", rename_all = "lowercase")]
+#[derive(Default)]
 pub enum UserRole {
+    #[default]
     User,
     Moderator,
     Admin,
 }
 
-impl Default for UserRole {
-    fn default() -> Self {
-        UserRole::User
-    }
-}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, sqlx::Type, ToSchema)]
 #[serde(rename_all = "lowercase")]
@@ -82,21 +87,18 @@ pub enum ReportStatus {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, sqlx::Type, ToSchema)]
 #[serde(rename_all = "snake_case")]
 #[sqlx(type_name = "thread_type", rename_all = "snake_case")]
+#[derive(Default)]
 pub enum ThreadType {
+    #[default]
     Discussion,
     Question,
     Poll,
     Article,
 }
 
-impl Default for ThreadType {
-    fn default() -> Self {
-        ThreadType::Discussion
-    }
-}
 
 impl ThreadType {
-    pub fn to_str(&self) -> &'static str {
+    pub fn to_str(self) -> &'static str {
         match self {
             Self::Discussion => "discussion",
             Self::Question => "question",
@@ -153,7 +155,7 @@ pub enum ReactionType {
 }
 
 impl ReactionType {
-    pub fn to_str(&self) -> &'static str {
+    pub fn to_str(self) -> &'static str {
         match self {
             Self::Like => "like",
             Self::Love => "love",
@@ -363,9 +365,6 @@ pub struct Notification {
     pub data: Option<serde_json::Value>,
     pub read_at: Option<DateTime<Utc>>,
     pub created_at: DateTime<Utc>,
-    pub muted: Option<bool>,
-    pub frequency: Option<NotificationFrequency>,
-    pub types_preferred: Option<Vec<String>>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, ToSchema)]
@@ -412,6 +411,36 @@ pub struct Message {
     pub is_read: bool,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
+}
+
+/// Conversation enriquecida con datos del otro participante (para listados de DMs)
+#[derive(Debug, Clone, Serialize, Deserialize, FromRow, ToSchema)]
+pub struct ConversationWithParticipants {
+    pub id: Uuid,
+    pub subject: Option<String>,
+    pub is_active: bool,
+    pub last_message_at: Option<DateTime<Utc>>,
+    pub created_at: DateTime<Utc>,
+    pub updated_at: DateTime<Utc>,
+    pub user_role: UserRole,
+    pub user_is_muted: bool,
+    pub other_username: String,
+    pub other_avatar_url: Option<String>,
+}
+
+/// Message enriquecido con datos del remitente
+#[derive(Debug, Clone, Serialize, Deserialize, FromRow, ToSchema)]
+pub struct MessageWithSender {
+    pub id: Uuid,
+    pub conversation_id: Uuid,
+    pub sender_id: Uuid,
+    pub recipient_id: Uuid,
+    pub content: String,
+    pub is_read: bool,
+    pub created_at: DateTime<Utc>,
+    pub updated_at: DateTime<Utc>,
+    pub sender_username: String,
+    pub sender_avatar_url: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, FromRow, ToSchema)]
@@ -555,7 +584,8 @@ pub struct UpdateUserRequest {
 pub struct CreateReportRequest {
     pub target_type: ReportTarget,
     pub target_id: Uuid,
-    pub reason: ReportReason,
+    #[validate(length(min = 1, max = 500, message = "El motivo debe tener entre 1 y 500 caracteres"))]
+    pub reason: String,
 }
 
 #[derive(Debug, Deserialize, Validate, ToSchema)]
@@ -755,6 +785,10 @@ impl Default for PaginationParams {
         Self {
             page: Some(1),
             per_page: Some(20),
+            search_in: None,
+            author_username: None,
+            tag: None,
+            include_replies: None,
         }
     }
 }
@@ -796,6 +830,7 @@ impl NotificationListParams {
         PaginationParams {
             page: self.page,
             per_page: self.per_page,
+            ..Default::default()
         }
     }
 }
@@ -817,6 +852,7 @@ impl AdminUserListParams {
         PaginationParams {
             page: self.page,
             per_page: self.per_page,
+            ..Default::default()
         }
     }
 }
@@ -1005,6 +1041,7 @@ impl ModerationLogListParams {
         PaginationParams {
             page: self.page,
             per_page: self.per_page,
+            ..Default::default()
         }
     }
 }
@@ -1062,7 +1099,9 @@ pub struct BanUserRequest {
 
 /// Unban/unsuspend user request
 #[derive(Debug, Deserialize, Validate, ToSchema)]
-pub struct UnbanUserRequest
+pub struct UnbanUserRequest {
+    pub reason: Option<String>,
+}
 
 /// Request for granting a warning to a user
 #[derive(Debug, Deserialize, Validate, ToSchema)]
@@ -1106,10 +1145,6 @@ pub struct UserWarningSummaryDTO {
     pub can_post: bool,
     pub active_warnings: Vec<UserWarningSummary>,
     pub days_until_can_post: Option<i64>,
-}
-{
-    #[validate(length(max = 500, message = "Reason must be at most 500 characters"))]
-    pub reason: Option<String>,
 }
 
 /// Create user note request (for moderation logs)
@@ -1343,7 +1378,9 @@ pub struct SearchThreadsParams {
 
 #[derive(Debug, Deserialize, Serialize, Clone, Copy, PartialEq, Eq, ToSchema)]
 #[serde(rename_all = "snake_case")]
+#[derive(Default)]
 pub enum SearchSort {
+    #[default]
     Relevance,
     CreatedAt,
     LastActivityAt,
@@ -1354,22 +1391,14 @@ pub enum SearchSort {
 
 #[derive(Debug, Deserialize, Serialize, Clone, Copy, PartialEq, Eq, ToSchema)]
 #[serde(rename_all = "snake_case")]
+#[derive(Default)]
 pub enum SortDirection {
     Asc,
+    #[default]
     Desc,
 }
 
-impl Default for SearchSort {
-    fn default() -> Self {
-        SearchSort::Relevance
-    }
-}
 
-impl Default for SortDirection {
-    fn default() -> Self {
-        SortDirection::Desc
-    }
-}
 
 #[derive(Debug, Serialize, ToSchema)]
 pub struct SearchResult {
@@ -1731,7 +1760,7 @@ mod tests {
             total_xp: 0,
             current_level: 1,
             streak_days: 0,
-            last_activity_at: None,
+            last_activity_at: None,            streak_frozen: Some(false),            karma: 0,            warning_level: "active".to_string(),            warning_count: 0,            is_online: false,            last_seen_at: None,
         }
     }
 

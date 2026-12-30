@@ -11,10 +11,7 @@ use crate::application::handlers::{
     add_resource_review, update_resource_review, delete_resource_review,
     *,
 };
-use crate::application::services::{NotificationService, ReactionService, WatchService, ResourceService};
-use crate::infrastructure::database::{
-    NotificationRepository, ReactionRepository, WatchRepository,
-};
+use crate::application::services::{NotificationService, ReactionService, WatchService};
 use axum::{
     body::Body,
     http::{header, Response, StatusCode},
@@ -26,7 +23,6 @@ use tower_http::services::ServeDir;
 use utoipa::OpenApi;
 use utoipa_swagger_ui::SwaggerUi;
 
-use vasak_gamification::engine::GamificationEngine;
 
 #[derive(OpenApi)]
 #[openapi(

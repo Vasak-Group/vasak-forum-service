@@ -1,0 +1,26 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n                SELECT COUNT(*) FROM moderation_logs ml\n                WHERE (ml.moderator_id = $1 OR $1 IS NULL)\n                  AND (ml.target_user_id = $2 OR $2 IS NULL)\n                  AND (ml.action = $3 OR $3 IS NULL)\n                  AND (ml.created_at >= $4 OR $4 IS NULL)\n                  AND (ml.created_at <= $5 OR $5 IS NULL)\n                ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "count",
+        "type_info": "Int8"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Timestamptz",
+        "Timestamptz"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "2dd2b8f3ed271fd75721d02bd0fb85032999938677a8976867deb5847090be5f"
+}

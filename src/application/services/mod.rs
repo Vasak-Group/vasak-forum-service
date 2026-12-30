@@ -14,7 +14,6 @@ use sqlx::PgPool;
 use std::sync::Arc;
 use uuid::Uuid;
 
-use vasak_gamification::events::GamificationEvent;
 
 pub struct UserService {
     user_repo: UserRepository,
@@ -81,6 +80,12 @@ impl UserService {
             current_level: 1,
             streak_days: 0,
             last_activity_at: None,
+            streak_frozen: Some(false),
+            karma: 0,
+            warning_level: "active".to_string(),
+            warning_count: 0,
+            is_online: false,
+            last_seen_at: None,
         };
 
         let user = self.user_repo.create(&user).await?;
@@ -411,6 +416,33 @@ pub fn authorize_admin_change(
     Ok(())
 }
 
+impl UserService {
+    /// Mark user as online
+    pub async fn mark_user_online(&self, user_id: Uuid) -> Result<Option<User>> {
+        self.user_repo.mark_user_online(user_id).await
+    }
+
+    /// Mark user as offline
+    pub async fn mark_user_offline(&self, user_id: Uuid) -> Result<Option<User>> {
+        self.user_repo.mark_user_offline(user_id).await
+    }
+
+    /// Get users currently online (active within the last N minutes)
+    pub async fn get_online_users(&self, minutes: i64) -> Result<Vec<User>> {
+        self.user_repo.get_online_users(minutes).await
+    }
+
+    /// Check if a specific user is online
+    pub async fn is_user_online(&self, user_id: Uuid) -> Result<bool> {
+        self.user_repo.is_user_online(user_id).await
+    }
+
+    /// Get count of currently online users
+    pub async fn get_online_users_count(&self) -> Result<i64> {
+        self.user_repo.get_online_users_count().await
+    }
+}
+
 pub struct CategoryService {
     category_repo: CategoryRepository,
     cache: Arc<MemoryCache>,
@@ -516,14 +548,14 @@ impl ForumService {
         &self,
         category_id: Uuid,
         req: CreateForumRequest,
-        actor_id: Uuid,
+        _actor_id: Uuid,
         actor_role: UserRole,
     ) -> Result<Forum> {
         if !matches!(actor_role, UserRole::Admin | UserRole::Moderator) {
             return Err(anyhow!("Insufficient permissions"));
         }
 
-        let category = self.category_repo.find_by_id(category_id).await?
+        let _category = self.category_repo.find_by_id(category_id).await?
             .ok_or_else(|| anyhow!("Category not found"))?;
 
         if self.forum_repo.find_by_slug(category_id, &req.slug).await?.is_some() {
@@ -568,7 +600,7 @@ impl ForumService {
         &self,
         id: Uuid,
         req: UpdateForumRequest,
-        actor_id: Uuid,
+        _actor_id: Uuid,
         actor_role: UserRole,
     ) -> Result<Forum> {
         if !matches!(actor_role, UserRole::Admin | UserRole::Moderator) {
@@ -577,7 +609,7 @@ impl ForumService {
         self.forum_repo.update(id, &req).await
     }
 
-    pub async fn delete(&self, id: Uuid, actor_id: Uuid, actor_role: UserRole) -> Result<()> {
+    pub async fn delete(&self, id: Uuid, _actor_id: Uuid, actor_role: UserRole) -> Result<()> {
         if !matches!(actor_role, UserRole::Admin) {
             return Err(anyhow!("Insufficient permissions"));
         }
@@ -665,7 +697,7 @@ impl ThreadService {
         }
 
         // Verify prefix if provided
-        if let Some(prefix_id) = req.prefix_id {
+        if let Some(_prefix_id) = req.prefix_id {
             // Could verify prefix belongs to category here
         }
 
@@ -888,7 +920,7 @@ impl ThreadService {
             None
         };
 
-        let user_vote = if let Some(voted_option_id) = user_vote {
+        let user_vote = if let Some(_voted_option_id) = user_vote {
             // Find the index of the voted option
             // This would need to be implemented based on the actual option IDs
             None // Simplified for now
@@ -924,11 +956,10 @@ impl ThreadService {
         }
 
         // Only moderators/admins can pin/lock
-        if req.is_pinned.is_some() || req.is_locked.is_some() {
-            if !matches!(actor_role, UserRole::Admin | UserRole::Moderator) {
+        if (req.is_pinned.is_some() || req.is_locked.is_some())
+            && !matches!(actor_role, UserRole::Admin | UserRole::Moderator) {
                 return Err(anyhow!("Insufficient permissions"));
             }
-        }
 
         self.thread_repo.update(id, &req).await?;
         self.thread_repo
@@ -1209,70 +1240,6 @@ impl PostService {
         self.post_repo.delete(id, post.post.thread_id).await
     }
 
-    /// Mark user as online
-    pub async fn mark_user_online(&self, user_id: Uuid) -> Result<Option<User>> {
-        self.user_repo.mark_user_online(user_id).await
-    }
-
-    /// Mark user as offline
-    pub async fn mark_user_offline(&self, user_id: Uuid) -> Result<Option<User>> {
-        self.user_repo.mark_user_offline(user_id).await
-    }
-
-    /// Get users currently online (active within the last N minutes)
-    pub async fn get_online_users(&self, minutes: i64) -> Result<Vec<User>> {
-        self.user_repo.get_online_users(minutes).await
-    }
-
-    /// Check if a specific user is online
-    pub async fn is_user_online(&self, user_id: Uuid) -> Result<bool> {
-        self.user_repo.is_user_online(user_id).await
-    }
-
-    /// Get count of currently online users
-    pub async fn get_online_users_count(&self) -> Result<i64> {
-        self.user_repo.get_online_users_count().await
-    }
-
-    /// Create a new conversation between two users
-    pub async fn create_conversation(&self, user_id: Uuid, other_user_id: Uuid) -> Result<Conversation> {
-        self.user_repo.create_conversation(user_id, other_user_id).await
-    }
-
-    /// Get conversations for a user
-    pub async fn get_conversations(&self, user_id: Uuid, limit: i64) -> Result<Vec<ConversationWithParticipants>> {
-        self.user_repo.get_conversations(user_id, limit).await
-    }
-
-    /// Add participant to conversation
-    pub async fn add_participant(&self, conversation_id: Uuid, user_id: Uuid, role: UserRole) -> Result<()> {
-        self.user_repo.add_participant(conversation_id, user_id, role).await
-    }
-
-    /// Remove participant from conversation
-    pub async fn remove_participant(&self, conversation_id: Uuid, user_id: Uuid) -> Result<()> {
-        self.user_repo.remove_participant(conversation_id, user_id).await
-    }
-
-    /// Create a new message in a conversation
-    pub async fn create_message(&self, conversation_id: Uuid, sender_id: Uuid, recipient_id: Uuid, content: &str) -> Result<Message> {
-        self.user_repo.create_message(conversation_id, sender_id, recipient_id, content).await
-    }
-
-    /// Get unread messages count for a user
-    pub async fn get_unread_messages_count(&self, user_id: Uuid, conversation_id: Uuid) -> Result<i64> {
-        self.user_repo.get_unread_messages_count(user_id, conversation_id).await
-    }
-
-    /// Get messages for a conversation
-    pub async fn get_messages(&self, conversation_id: Uuid, user_id: Uuid, limit: i64) -> Result<Vec<MessageWithSender>> {
-        self.user_repo.get_messages(conversation_id, user_id, limit).await
-    }
-
-    /// Mark message as read
-    pub async fn mark_message_as_read(&self, message_id: Uuid, user_id: Uuid) -> Result<()> {
-        self.user_repo.mark_message_as_read(message_id, user_id).await
-    }
 }
 
 pub struct ReportService {
@@ -1311,6 +1278,9 @@ impl ReportService {
                     .await?
                     .ok_or_else(|| anyhow!("Post not found"))?;
                 (post.post.thread_id, Some(req.target_id))
+            }
+            ReportTarget::User | ReportTarget::Category => {
+                return Err(anyhow!("Tipo de reporte no soportado"));
             }
         };
 
@@ -1532,40 +1502,9 @@ impl ReactionService {
             .await
     }
 
-    /// Get post reaction counts filtered by type
-    pub async fn get_post_reaction_counts_by_type(
-        &self,
-        post_id: Uuid,
-        reaction_type: ReactionType,
-    ) -> Result<i64> {
-        self.reaction_repo
-            .get_post_reaction_counts_by_type(post_id, reaction_type)
-            .await
-    }
+}
 
-    /// Get thread reaction counts filtered by type
-    pub async fn get_thread_reaction_counts_by_type(
-        &self,
-        thread_id: Uuid,
-        reaction_type: ReactionType,
-    ) -> Result<i64> {
-        self.reaction_repo
-            .get_thread_reaction_counts_by_type(thread_id, reaction_type)
-            .await
-    }
-
-    /// Get posts in a thread sorted by reaction count
-    pub async fn get_thread_posts_by_reaction_count(
-        &self,
-        thread_id: Uuid,
-        limit: i64,
-    ) -> Result<Vec<(Post, i64)>> {
-        self.thread_repo
-            .get_thread_posts_by_reaction_count(thread_id, limit)
-            .await
-    }
-
-    pub struct NotificationService {
+pub struct NotificationService {
     notification_repo: NotificationRepository,
 }
 
@@ -1622,6 +1561,7 @@ impl NotificationService {
                 &PaginationParams {
                     page: Some(1),
                     per_page: Some(10),
+                    ..Default::default()
                 },
                 true,
             )
@@ -1892,4 +1832,3 @@ mod tests {
 
 pub mod resource_service;
 pub use resource_service::ResourceService;
-pub use resource_service::ResourceCategoryService;

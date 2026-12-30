@@ -481,6 +481,7 @@ fn test_pagination_params_custom() {
     let params = PaginationParams {
         page: Some(3),
         per_page: Some(50),
+        ..Default::default()
     };
     assert_eq!(params.page(), 3);
     assert_eq!(params.per_page(), 50);
@@ -492,6 +493,7 @@ fn test_pagination_params_clamp() {
     let params = PaginationParams {
         page: Some(0), // Should clamp to 1
         per_page: Some(200), // Should clamp to 100
+        ..Default::default()
     };
     assert_eq!(params.page(), 1);
     assert_eq!(params.per_page(), 100);

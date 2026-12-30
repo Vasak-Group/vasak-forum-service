@@ -157,7 +157,7 @@ mod tests {
             total_xp: 0,
             current_level: 1,
             streak_days: 0,
-            last_activity_at: None,
+            last_activity_at: None,            streak_frozen: Some(false),            karma: 0,            warning_level: "active".to_string(),            warning_count: 0,            is_online: false,            last_seen_at: None,
         }
     }
 

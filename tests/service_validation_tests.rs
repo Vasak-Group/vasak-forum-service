@@ -4,9 +4,8 @@ use vasak_forum_service::domain::models::{
     CreateResourceCategoryRequest, UpdateResourceCategoryRequest,
     CreateResourceRequest, UpdateResourceRequest,
     ResourceVersionRequest, ResourceReviewRequest, ResourceTagRequest,
-    UserRole, ResourceCategory, Resource, ResourceWithDetails,
+    UserRole, ResourceCategory, Resource,
     ResourceVersion, ResourceReview, ResourceTag,
-    PaginationParams, ResourceListParams, ResourceCategoryListParams,
 };
 use uuid::Uuid;
 use chrono::Utc;
@@ -15,7 +14,7 @@ use validator::Validate;
 #[tokio::test]
 async fn test_resource_category_service_create_validation() {
     let category_id = Uuid::new_v4();
-    let actor_id = Uuid::new_v4();
+    let _actor_id = Uuid::new_v4();
 
     let request = CreateResourceCategoryRequest {
         name: "Test Category".to_string(),
@@ -39,7 +38,7 @@ async fn test_resource_category_service_create_validation() {
 #[tokio::test]
 async fn test_resource_category_service_duplicate_slug_validation() {
     let category_id = Uuid::new_v4();
-    let actor_id = Uuid::new_v4();
+    let _actor_id = Uuid::new_v4();
 
     let request = CreateResourceCategoryRequest {
         name: "Test Category".to_string(),
@@ -391,6 +390,7 @@ async fn test_pagination_params() {
     let custom = vasak_forum_service::domain::models::PaginationParams {
         page: Some(3),
         per_page: Some(50),
+        ..Default::default()
     };
     assert_eq!(custom.page(), 3);
     assert_eq!(custom.per_page(), 50);
@@ -399,6 +399,7 @@ async fn test_pagination_params() {
     let clamped = vasak_forum_service::domain::models::PaginationParams {
         page: Some(0),
         per_page: Some(200),
+        ..Default::default()
     };
     assert_eq!(clamped.page(), 1);
     assert_eq!(clamped.per_page(), 100);

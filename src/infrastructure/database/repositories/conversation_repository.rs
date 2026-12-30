@@ -1,20 +1,20 @@
-use crate::domain::models::{Conversation, ConversationParticipant};
+use crate::domain::models::Conversation;
 use sqlx::PgPool;
 
 pub async fn create_conversation(pool: &PgPool, subject: Option<String>) -> anyhow::Result<Conversation> {
     let now = chrono::Utc::now();
     let id = Uuid::new_v4();
 
-    let row = sqlx::query(
+    let _row = sqlx::query(
         r#"
         INSERT INTO conversations (id, subject, is_active, last_message_at, created_at, updated_at)
         VALUES ($1, $2, TRUE, NULL, $3, $3)
         RETURNING *
         "#,
     )
-    .bind(&id)
+    .bind(id)
     .bind(&subject)
-    .bind(&now)
+    .bind(now)
     .fetch_one(pool)
     .await?;
 

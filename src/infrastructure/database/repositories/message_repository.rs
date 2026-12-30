@@ -4,19 +4,19 @@ pub async fn create_message(pool: &PgPool, conversation_id: Uuid, sender_id: Uui
     let now = chrono::Utc::now();
     let id = Uuid::new_v4();
 
-    let row = sqlx::query(
+    let _row = sqlx::query(
         r#"
         INSERT INTO messages (id, conversation_id, sender_id, recipient_id, content, is_read, created_at, updated_at)
         VALUES ($1, $2, $3, $4, $5, FALSE, $6, $6)
         RETURNING *
         "#,
     )
-    .bind(&id)
-    .bind(&conversation_id)
-    .bind(&sender_id)
-    .bind(&recipient_id)
+    .bind(id)
+    .bind(conversation_id)
+    .bind(sender_id)
+    .bind(recipient_id)
     .bind(&content)
-    .bind(&now)
+    .bind(now)
     .fetch_one(pool)
     .await?;
 
