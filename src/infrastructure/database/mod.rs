@@ -17,6 +17,20 @@ pub async fn create_pool(config: &DatabaseConfig) -> anyhow::Result<PgPool> {
         .connect(&config.url)
         .await?;
 
+    // Aplica las migraciones pendientes al arrancar. sqlx solo corre las que
+    // faltan segun la tabla _sqlx_migrations, asi que cada deploy deja la base
+    // al dia solo. No es fatal a proposito: si una migracion falla, se loguea
+    // pero el servicio arranca igual, para no dejar el backend caido por esto.
+    // (Requiere que la base este trackeada por sqlx: si _sqlx_migrations no
+    // existe, sqlx intenta correr TODO desde cero y choca con tablas ya creadas;
+    // en ese caso hay que reconciliar el estado de la base una vez a mano.)
+    match sqlx::migrate!("./migrations").run(&pool).await {
+        Ok(_) => tracing::info!("Migraciones aplicadas (o base ya al dia)"),
+        Err(e) => tracing::error!(
+            "Error aplicando migraciones: {e}. El servicio arranca igual; revisar el estado de la base de datos."
+        ),
+    }
+
     Ok(pool)
 }
 

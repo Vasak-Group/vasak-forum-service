@@ -253,11 +253,15 @@ async fn ws_handler(
     ws: WebSocketUpgrade,
     Extension(auth_service): Extension<Arc<AuthService>>,
     Extension(manager): Extension<Arc<WsConnectionManager>>,
-    TypedHeader(auth): TypedHeader<Authorization<Bearer>>,
+    auth: Option<TypedHeader<Authorization<Bearer>>>,
     Query(query): Query<WsQuery>,
 ) -> impl IntoResponse {
-    // Try to get token from header or query param
-    let token = auth.token().to_string().or(query.token);
+    // El token puede venir en el header Authorization o en ?token=. Los navegadores
+    // NO pueden mandar headers custom al abrir un WebSocket, asi que el header debe
+    // ser opcional: si no esta, se usa el token del query param (como hace el front).
+    let token = auth
+        .map(|TypedHeader(a)| a.token().to_string())
+        .or(query.token);
 
     let token = match token {
         Some(t) => t,

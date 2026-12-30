@@ -2199,13 +2199,27 @@ pub struct ForumListParams {
     pub include_inactive: Option<bool>,
 }
 
+/// Deserializa un UUID opcional de forma tolerante: un valor ausente, vacio,
+/// "all" o cualquier string que no sea un UUID valido se interpreta como None
+/// (sin filtro), en vez de tirar 400 al deserializar la query string.
+fn lenient_opt_uuid<'de, D>(d: D) -> Result<Option<Uuid>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let opt = <Option<String> as serde::Deserialize>::deserialize(d)?;
+    Ok(opt.and_then(|s| Uuid::parse_str(s.trim()).ok()))
+}
+
 #[derive(Debug, Deserialize, ToSchema)]
 pub struct ThreadListParams {
+    #[serde(default, deserialize_with = "lenient_opt_uuid")]
     pub category_id: Option<Uuid>,
+    #[serde(default, deserialize_with = "lenient_opt_uuid")]
     pub forum_id: Option<Uuid>,
     pub sort: Option<String>,
     // Phase 1: Filter by thread type and prefix
     pub thread_type: Option<ThreadType>,
+    #[serde(default, deserialize_with = "lenient_opt_uuid")]
     pub prefix_id: Option<Uuid>,
 }
 
