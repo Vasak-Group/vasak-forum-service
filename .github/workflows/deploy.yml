@@ -29,16 +29,12 @@ jobs:
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@stable
 
+      # OJO: no cachear target/ con una key atada solo a Cargo.lock. Al no cambiar
+      # el lock, se restauraba el binario ya compilado y cargo NO recompilaba los
+      # cambios de codigo -> el deploy quedaba verde pero servia el binario viejo.
+      # rust-cache cachea las dependencias pero fuerza recompilar los crates propios.
       - name: Cache Cargo
-        uses: actions/cache@v4
-        with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-            target
-          key: ${{ runner.os }}-cargo-${{ hashFiles('**/Cargo.lock') }}
-          restore-keys: |
-            ${{ runner.os }}-cargo-
+        uses: Swatinem/rust-cache@v2
 
       - name: Build release binary
         run: cargo build --release --bin vasak-forum-service
