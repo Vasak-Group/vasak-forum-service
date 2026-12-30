@@ -79,6 +79,8 @@ jobs:
           chmod +x "$DEST"
 
           # Reinicio del servicio via systemd (este script ya corre como root).
+          # daemon-reload por si cambio el unit file.
+          systemctl daemon-reload
           echo ">> Reiniciando via systemd: $SERVICE_NAME"
           systemctl restart "$SERVICE_NAME"
 
