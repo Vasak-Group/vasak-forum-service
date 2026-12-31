@@ -3,7 +3,8 @@ use crate::domain::models::{
     Notification, PaginatedResponse, PaginationParams,
     PostReaction, ReactionType, ThreadWatch, UserWatch,
 };
-use sqlx::{postgres::PgPoolOptions, PgPool};
+use anyhow::Context;
+use sqlx::{migrate::MigrateError, postgres::PgPoolOptions, PgPool};
 use std::time::Duration;
 use uuid::Uuid;
 
@@ -19,16 +20,29 @@ pub async fn create_pool(config: &DatabaseConfig) -> anyhow::Result<PgPool> {
 
     // Aplica las migraciones pendientes al arrancar. sqlx solo corre las que
     // faltan segun la tabla _sqlx_migrations, asi que cada deploy deja la base
-    // al dia solo. No es fatal a proposito: si una migracion falla, se loguea
-    // pero el servicio arranca igual, para no dejar el backend caido por esto.
-    // (Requiere que la base este trackeada por sqlx: si _sqlx_migrations no
-    // existe, sqlx intenta correr TODO desde cero y choca con tablas ya creadas;
-    // en ese caso hay que reconciliar el estado de la base una vez a mano.)
+    // al dia solo. Un fallo REAL al aplicar una migracion es fatal: el servicio
+    // no levanta y el deploy queda en rojo (systemctl is-active falla), para
+    // enterarnos al toque en vez de servir con el esquema a medias.
+    // (Requiere que la base este trackeada por sqlx. Si _sqlx_migrations no
+    // refleja la realidad hay que reconciliarla una vez a mano -- ver
+    // reconciliacion_prod.sql -- y despues esto vuelve a andar solo.)
     match sqlx::migrate!("./migrations").run(&pool).await {
-        Ok(_) => tracing::info!("Migraciones aplicadas (o base ya al dia)"),
-        Err(e) => tracing::error!(
-            "Error aplicando migraciones: {e}. El servicio arranca igual; revisar el estado de la base de datos."
+        Ok(_) => tracing::info!("Migraciones al dia"),
+        // Checksum que no coincide (una migracion ya aplicada fue editada, o la
+        // tabla se reconcilio a mano): NO tiramos el servicio, pero avisamos
+        // fuerte para revisarlo. No afecta el esquema, solo el registro.
+        Err(MigrateError::VersionMismatch(v)) => tracing::error!(
+            "AVISO: el checksum de la migracion {v} no coincide con el registrado en \
+             _sqlx_migrations. El servicio arranca igual; revisar ese registro."
         ),
+        // Cualquier otro error (una migracion que explota al aplicarse, una tabla
+        // que falta, estado dirty, etc.) SI es fatal.
+        Err(e) => {
+            return Err(e).context(
+                "Fallaron las migraciones al arrancar. El servicio no levanta a proposito: \
+                 revisar _sqlx_migrations contra el esquema real de la base.",
+            )
+        }
     }
 
     Ok(pool)
