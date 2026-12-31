@@ -191,7 +191,11 @@ pub fn create_router(
 
     let user_routes = Router::new()
         .route("/", get(list_users))
+        .route("/online", get(list_online_users))
+        .route("/me/online", post(set_user_online))
+        .route("/me/offline", post(set_user_offline))
         .route("/:id", put(update_user))
+        .route("/:id/online", get(check_user_online))
         .route("/:id/gamification", get(get_gamification_profile));
 
     let report_routes = Router::new()

@@ -2565,6 +2565,9 @@ pub async fn list_online_users(
                 .map(|u| serde_json::json!({
                     "id": u.id,
                     "username": u.username,
+                    "display_name": u.display_name,
+                    "avatar_url": u.avatar_url,
+                    "role": u.role,
                     "is_online": u.is_online,
                     "last_seen_at": u.last_seen_at
                 }))
